@@ -82,6 +82,7 @@ export default function PreviewPanel({
 	onScheduledAtChange,
 	onSendTest,
 	testing,
+	warning,
 }: {
 	audience: BroadcastAudience;
 	onAudienceChange: (audience: BroadcastAudience) => void;
@@ -94,6 +95,8 @@ export default function PreviewPanel({
 	// Empty list sends to the signed-in user
 	onSendTest: (to: string[]) => void;
 	testing: boolean;
+	// Shown under the audience, e.g. recipients a name tag would leave blank
+	warning?: React.ReactNode;
 }) {
 	const user = useUserStore((s) => s.user);
 	const [testTo, setTestTo] = useState("");
@@ -133,6 +136,8 @@ export default function PreviewPanel({
 				open={pickerOpen}
 				setOpen={setPickerOpen}
 			/>
+
+			{warning}
 
 			<div className="flex flex-col gap-3 border-b border-[#F1F5F9] px-4 py-5">
 				<Toggle

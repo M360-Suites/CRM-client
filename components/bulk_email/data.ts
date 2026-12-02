@@ -158,6 +158,78 @@ export const personName = (
 	);
 };
 
+// Pasted addresses, keeping names written the way mail apps copy them:
+// "Ada Lovelace <ada@example.com>", "\"Lovelace, Ada\" <ada@example.com>"
+// (turned into "Ada Lovelace") or plain addresses. Commas inside quotes or
+// <...> don't split entries.
+const splitEntries = (text: string) => {
+	const out: string[] = [];
+	let cur = "";
+	let quoted = false;
+	let angle = false;
+	for (const ch of text) {
+		if (ch === '"') quoted = !quoted;
+		else if (ch === "<") angle = true;
+		else if (ch === ">") angle = false;
+		if (!quoted && !angle && /[,;\n\t]/.test(ch)) {
+			out.push(cur);
+			cur = "";
+		} else cur += ch;
+	}
+	out.push(cur);
+	return out.map((e) => e.trim()).filter(Boolean);
+};
+
+const cleanName = (raw: string) => {
+	let name = raw.trim().replace(/^["']|["']$/g, "").trim();
+	// "Lovelace, Ada" -> "Ada Lovelace"
+	const parts = name.split(",").map((p) => p.trim()).filter(Boolean);
+	if (parts.length === 2) name = `${parts[1]} ${parts[0]}`;
+	return name.replace(/\s+/g, " ").slice(0, 200);
+};
+
+export const parseRecipients = (text: string) => {
+	const valid: { email: string; name: string }[] = [];
+	const invalid: string[] = [];
+	const seen = new Set<string>();
+	const push = (email: string, name: string) => {
+		if (seen.has(email)) return;
+		seen.add(email);
+		valid.push({ email, name });
+	};
+	for (const entry of splitEntries(text)) {
+		const named = entry.match(/^(.*?)<([^>]+)>\s*$/);
+		if (named) {
+			const email = named[2].trim().replace(/^mailto:/i, "").toLowerCase();
+			if (EMAIL_RE.test(email)) push(email, cleanName(named[1]));
+			else invalid.push(entry);
+			continue;
+		}
+		// Plain addresses (possibly several separated by spaces)
+		const found = parseEmails(entry);
+		found.valid.forEach((email) => push(email, ""));
+		invalid.push(...found.invalid);
+	}
+	return { valid, invalid };
+};
+
+// Name tags used without a fallback, e.g. "Hi {{contact.first_name}}" (which
+// reads "Hi ," for someone with no name). {{contact.first_name | there}} is fine.
+export type NameTag = "first_name" | "last_name" | "full_name";
+const BARE_NAME_TAG = /\{\{\s*contact\.(first_name|last_name|full_name)\s*\}\}/g;
+
+export const bareNameTags = (...texts: string[]): NameTag[] => {
+	const found = new Set<NameTag>();
+	for (const t of texts) for (const m of t.matchAll(BARE_NAME_TAG)) found.add(m[1] as NameTag);
+	return [...found];
+};
+
+// Give first_name / full_name tags a fallback; last_name has no sensible one
+export const addNameFallbacks = (text: string, fallback = "there") =>
+	text.replace(BARE_NAME_TAG, (whole, tag: NameTag) =>
+		tag === "last_name" ? whole : `{{contact.${tag} | ${fallback}}}`,
+	);
+
 // Minimal CSV reader for the "Upload CSV" option: quoted fields, commas or
 // semicolons, CRLF. Matches the backend importer's rules: the email column is
 // found by header (email, email_address, e_mail, mail, or any header with
@@ -199,9 +271,17 @@ export const parseRecipientsCsv = (text: string) => {
 	);
 	const hasHeader = emailCol !== -1;
 	const col = (names: string[]) => header.findIndex((h) => names.includes(h));
-	const nameCol = hasHeader ? col(["name", "full_name", "fullname"]) : -1;
-	const firstCol = hasHeader ? col(["first_name", "firstname", "first"]) : -1;
-	const lastCol = hasHeader ? col(["last_name", "lastname", "last", "surname"]) : -1;
+	// The API keeps one name per address; it fills first / last / full name
+	// tags from it. Phone, company and other columns can't be stored.
+	const nameCol = hasHeader
+		? col(["name", "full_name", "fullname", "contact_name", "display_name", "customer_name"])
+		: -1;
+	const firstCol = hasHeader
+		? col(["first_name", "firstname", "first", "fname", "given_name", "forename"])
+		: -1;
+	const lastCol = hasHeader
+		? col(["last_name", "lastname", "last", "lname", "surname", "family_name"])
+		: -1;
 
 	const seen = new Set<string>();
 	lines.slice(hasHeader ? 1 : 0).forEach((line, i) => {

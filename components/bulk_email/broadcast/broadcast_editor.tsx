@@ -30,7 +30,13 @@ import {
 } from "@/hooks/bulk_email/templates";
 import { GetEmailTemplate } from "@/services/bulk_email/templates";
 import { Broadcast, BroadcastPayload, EmailDesign } from "@/types/bulk_email";
-import { EDITABLE_STATUSES, hasRecipients } from "../data";
+import {
+	EDITABLE_STATUSES,
+	addNameFallbacks,
+	bareNameTags,
+	hasRecipients,
+} from "../data";
+import NameTagWarning from "./name_tag_warning";
 import ConfirmationModal from "../confirmation_modal";
 import EditorHeader, {
 	SavedStatus,
@@ -236,6 +242,32 @@ function Editor({
 	const update = (patch: Partial<BroadcastDraft>) =>
 		setState((s) => ({ ...s, draft: { ...s.draft, ...patch } }));
 	const setDesign = (design: EmailDesign) => setState((s) => ({ ...s, design }));
+
+	// Name tags without a fallback ("Hi {{contact.first_name}}"), anywhere in the email
+	const nameTags = bareNameTags(
+		state.draft.subject,
+		state.draft.preview_text,
+		JSON.stringify(state.design.doc),
+	);
+
+	// Turn {{contact.first_name}} into {{contact.first_name | there}} in the
+	// subject, preview text and body, and reload the editor with the result
+	const addFallbacks = () => {
+		const doc = JSON.parse(addNameFallbacks(JSON.stringify(state.design.doc)));
+		const design = { ...state.design, doc };
+		setState((s) => ({
+			...s,
+			design,
+			draft: {
+				...s.draft,
+				subject: addNameFallbacks(s.draft.subject),
+				preview_text: addNameFallbacks(s.draft.preview_text),
+			},
+		}));
+		setLoaded({ design, initial: doc });
+		setEditorKey((k) => k + 1);
+		toast.success("Added a fallback: names show as \"there\" when missing");
+	};
 
 	// Push pending edits, making sure the broadcast exists server side
 	const persist = async () => {
@@ -479,6 +511,13 @@ function Editor({
 						onScheduledAtChange={setScheduledAt}
 						onSendTest={handleTest}
 						testing={testBroadcast.isPending}
+						warning={
+							<NameTagWarning
+								tags={nameTags}
+								audience={state.draft.audience}
+								onFix={addFallbacks}
+							/>
+						}
 					/>
 				</div>
 			)}

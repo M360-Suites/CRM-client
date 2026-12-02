@@ -16,7 +16,7 @@ import {
 	TEMPERATURE_STYLES,
 	isAllContacts,
 	externalList,
-	parseEmails,
+	parseRecipients,
 	parseRecipientsCsv,
 } from "../data";
 import { Bone } from "../skeletons";
@@ -454,18 +454,23 @@ function PastedEmails({
 	);
 	const inCrm = emails.filter((e) => known.has(e.email));
 
-	// Add new people, keeping names already given and the 10,000 cap
+	// Add new people within the 10,000 cap. An address already listed without
+	// a name picks up the name if the new entry has one.
 	const merge = (incoming: Person[]) => {
+		const byEmail = new Map(incoming.map((p) => [p.email, p.name]));
+		const updated = emails.map((e) =>
+			!e.name && byEmail.get(e.email) ? { ...e, name: byEmail.get(e.email)! } : e,
+		);
 		const have = new Set(emails.map((e) => e.email));
 		const fresh = incoming.filter((p) => !have.has(p.email));
 		const room = Math.max(0, MAX_EMAILS - emails.length);
-		setEmails([...emails, ...fresh.slice(0, room)]);
+		setEmails([...updated, ...fresh.slice(0, room)]);
 		return { added: Math.min(fresh.length, room), over: Math.max(0, fresh.length - room), dupes: incoming.length - fresh.length };
 	};
 
 	const add = (input = text) => {
-		const { valid, invalid } = parseEmails(input);
-		const { added, over } = merge(valid.map((email) => ({ email, name: "" })));
+		const { valid, invalid } = parseRecipients(input);
+		const { added, over } = merge(valid);
 		setRejected([...invalid, ...(over ? [`${over} over the ${MAX_EMAILS.toLocaleString()} limit`] : [])]);
 		setNote(added ? `${added} added` : "");
 		setText("");
@@ -496,8 +501,9 @@ function PastedEmails({
 					Send to people who aren&apos;t in your CRM
 				</span>
 				<span className="text-xs text-[#64748B]">
-					Paste addresses separated by commas, or upload a CSV with an email
-					column (and optionally names). They get this email along with any
+					Paste addresses separated by commas (add names like Ada Lovelace
+					&lt;ada@example.com&gt;), or upload a CSV with an email column and a
+					name or first name column. Names fill {"{{contact.first_name}}"}. They get this email along with any
 					contacts you picked, aren&apos;t added to your contacts, and get
 					their own unsubscribe link.
 				</span>
@@ -522,7 +528,7 @@ function PastedEmails({
 						}
 					}}
 					rows={4}
-					placeholder="ada@example.com, tunde@company.co, sam@studio.io"
+					placeholder={'Ada Lovelace <ada@example.com>, tunde@company.co, "Eze, Sam" <sam@studio.io>'}
 					className="w-full resize-none bg-transparent text-sm text-[#0F172A] outline-none placeholder:text-[#94A3B8]"
 				/>
 				<div className="flex items-center justify-between gap-3">
@@ -595,7 +601,14 @@ function PastedEmails({
 								title={p.name || undefined}
 								className="flex items-center gap-1 rounded-full bg-[#E6F2FF] py-1 pl-3 pr-1 text-xs text-[#0F172A]"
 							>
-								{p.email}
+								{p.name ? (
+									<span>
+										<span className="font-medium">{p.name}</span>{" "}
+										<span className="text-[#64748B]">{p.email}</span>
+									</span>
+								) : (
+									p.email
+								)}
 								<button
 									type="button"
 									aria-label={`Remove ${p.email}`}
@@ -612,6 +625,14 @@ function PastedEmails({
 							</span>
 						)}
 					</div>
+					{emails.some((p) => !p.name && !known.has(p.email)) && (
+						<p className="text-[11px] text-[#B45309]">
+							{emails.filter((p) => !p.name && !known.has(p.email)).length} without a
+							name, so {"{{contact.first_name}}"} will be empty for them. Add names
+							(Name &lt;email&gt;) or use a fallback like{" "}
+							{"{{contact.first_name | there}}"}.
+						</p>
+					)}
 					{inCrm.length > 0 && (
 						<p className="text-[11px] text-[#64748B]">
 							{inCrm.length === 1 ? "One of these is" : `${inCrm.length} of these are`}{" "}

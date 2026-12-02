@@ -148,11 +148,15 @@ export function ReportSkeleton() {
 				<Bone className="h-4 w-56" />
 				<Bone className="h-3 w-40" />
 			</div>
-			<div className="grid lg:grid-cols-6 md:grid-cols-3 grid-cols-2 gap-4">
+			<div className="grid xl:grid-cols-6 md:grid-cols-3 grid-cols-2 gap-4">
 				{Array.from({ length: 6 }, (_, i) => (
-					<div key={i} className="flex flex-col gap-2 rounded-[12px] border border-[#E2E8F0] bg-white px-4 py-4">
-						<Bone className="h-3 w-16" />
+					<div key={i} className="flex flex-col gap-3 rounded-xl border border-[#E8E8E8] bg-white p-4">
+						<div className="flex items-center gap-2.5">
+							<Bone className="size-8 rounded-full" />
+							<Bone className="h-3 w-16" />
+						</div>
 						<Bone className="h-7 w-12" />
+						<Bone className="h-1.5 w-full" />
 					</div>
 				))}
 			</div>

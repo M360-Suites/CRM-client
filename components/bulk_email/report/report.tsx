@@ -2,7 +2,18 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Ban, ChevronLeft, Search } from "lucide-react";
+import {
+	Ban,
+	ChevronLeft,
+	Flag,
+	LucideIcon,
+	MailCheck,
+	MailX,
+	Search,
+	TriangleAlert,
+	UserX,
+	Users,
+} from "lucide-react";
 import {
 	useBroadcast,
 	useBroadcastRecipients,
@@ -22,13 +33,21 @@ import { ReportSkeleton, TableRowsSkeleton } from "../skeletons";
 
 const PAGE_SIZE = 20;
 
-const STAT_CARDS: { key: keyof BroadcastStats; label: string }[] = [
-	{ key: "total", label: "Recipients" },
-	{ key: "sent", label: "Delivered" },
-	{ key: "bounced", label: "Bounced" },
-	{ key: "complained", label: "Complaints" },
-	{ key: "failed", label: "Failed" },
-	{ key: "skipped", label: "Skipped" },
+const STAT_CARDS: {
+	key: keyof BroadcastStats;
+	label: string;
+	icon: LucideIcon;
+	// icon colour, card tint + border, progress bar fill
+	color: string;
+	bg: string;
+	bar: string;
+}[] = [
+	{ key: "total", label: "Recipients", icon: Users, color: "#0091FE", bg: "bg-[#EFF6FF] border-[#BFDBFE]", bar: "bg-[#0091FE]" },
+	{ key: "sent", label: "Delivered", icon: MailCheck, color: "#059669", bg: "bg-[#ECFDF5] border-[#A7F3D0]", bar: "bg-[#10B981]" },
+	{ key: "bounced", label: "Bounced", icon: MailX, color: "#DC2626", bg: "bg-[#FEF2F2] border-[#FECACA]", bar: "bg-[#EF4444]" },
+	{ key: "complained", label: "Complaints", icon: Flag, color: "#C2410C", bg: "bg-[#FFF7ED] border-[#FED7AA]", bar: "bg-[#F97316]" },
+	{ key: "failed", label: "Failed", icon: TriangleAlert, color: "#BE123C", bg: "bg-[#FFF1F2] border-[#FECDD3]", bar: "bg-[#F43F5E]" },
+	{ key: "skipped", label: "Skipped", icon: UserX, color: "#64748B", bg: "bg-[#F8FAFC] border-[#E2E8F0]", bar: "bg-[#94A3B8]" },
 ];
 
 const FILTERS: { label: string; value: RecipientStatus | "all" }[] = [
@@ -132,18 +151,42 @@ export default function BroadcastReport({ id }: { id: string }) {
 				</div>
 			)}
 
-			<div className="grid lg:grid-cols-6 md:grid-cols-3 grid-cols-2 gap-4">
-				{STAT_CARDS.map(({ key, label }) => (
-					<div
-						key={key}
-						className="flex flex-col gap-1 rounded-[12px] border border-[#E2E8F0] bg-white px-4 py-4"
-					>
-						<span className="text-xs text-[#64748B]">{label}</span>
-						<span className="text-2xl font-medium text-[#0F172A]">
-							{stats[key] ?? 0}
-						</span>
-					</div>
-				))}
+			<div className="grid xl:grid-cols-6 md:grid-cols-3 grid-cols-2 gap-4">
+				{STAT_CARDS.map(({ key, label, icon: Icon, color, bg, bar }) => {
+					const value = stats[key] ?? 0;
+					const total = stats.total ?? 0;
+					const isTotal = key === "total";
+					const pct = total ? Math.round((value / total) * 100) : 0;
+					return (
+						<div
+							key={key}
+							className={`flex flex-col gap-3 rounded-xl border p-4 hover:shadow-sm transition-shadow ${bg}`}
+						>
+							<div className="flex items-center gap-2.5">
+								<div className="rounded-full p-2 bg-white shadow-xs">
+									<Icon className="size-4" color={color} />
+								</div>
+								<span className="text-sm font-medium text-[#334155]">
+									{label}
+								</span>
+							</div>
+							<span className="text-2xl font-semibold text-[#0F172A]">
+								{value.toLocaleString()}
+							</span>
+							<div className="flex flex-col gap-1.5">
+								<div className="h-1.5 w-full rounded-full bg-white/80 overflow-hidden">
+									<div
+										className={`h-full rounded-full ${bar}`}
+										style={{ width: `${isTotal ? (total ? 100 : 0) : pct}%` }}
+									/>
+								</div>
+								<span className="text-xs text-[#64748B]">
+									{isTotal ? "In this send" : `${pct}% of recipients`}
+								</span>
+							</div>
+						</div>
+					);
+				})}
 			</div>
 
 			<div className="flex flex-col gap-4">

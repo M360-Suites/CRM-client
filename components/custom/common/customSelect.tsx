@@ -20,6 +20,10 @@ export interface SelectProps {
 	value?: string;
 	onChange?: (value: string) => void;
 	className?: string;
+	// "sm" is the compact version for dense panels (the automation builder)
+	size?: "default" | "sm";
+	// Extra classes for the trigger
+	triggerClassName?: string;
 }
 
 export function CustomSelect({
@@ -30,7 +34,10 @@ export function CustomSelect({
 	value,
 	onChange,
 	className,
+	size = "default",
+	triggerClassName,
 }: SelectProps) {
+	const sm = size === "sm";
 	return (
 		<div
 			className={cn("w-full min-w-0 flex flex-col gap-3 font-inter", className)}
@@ -43,9 +50,13 @@ export function CustomSelect({
 			{/* Controlled Select: value is a string, onChange receives the selected string */}
 			<Select value={value} onValueChange={(v: string) => onChange?.(v)}>
 				<SelectTrigger
-					className={`w-full min-w-0 *:data-[slot=select-value]:block *:data-[slot=select-value]:truncate rounded-[10px] border flex flex-row justify-between items-center ${
-						error ? "border-foundation-error-6" : "border-[#D9E1E8]"
-					} bg-[#F2F7FB] px-4 py-7`}
+					className={cn(
+						`w-full min-w-0 *:data-[slot=select-value]:block *:data-[slot=select-value]:truncate rounded-[10px] border flex flex-row justify-between items-center ${
+							error ? "border-foundation-error-6" : "border-[#D9E1E8]"
+						} bg-[#F2F7FB]`,
+						sm ? "h-9 py-0 px-3 rounded-lg text-xs" : "px-4 py-7",
+						triggerClassName,
+					)}
 				>
 					<SelectValue placeholder={placeholder} />
 				</SelectTrigger>
@@ -55,9 +66,13 @@ export function CustomSelect({
 					className="w-(--radix-select-trigger-width)"
 				>
 					<SelectGroup>
-						<SelectLabel className="max-md:text-sm">{placeholder}</SelectLabel>
+						<SelectLabel className={sm ? "text-[11px] py-1" : "max-md:text-sm"}>
+							{placeholder}
+						</SelectLabel>
 						{selectable.length === 0 ? (
-							<div className="py-3 font-inter px-2 text-sm text-muted-foreground text-center">
+							<div
+								className={`font-inter px-2 text-muted-foreground text-center ${sm ? "py-2 text-xs" : "py-3 text-sm"}`}
+							>
 								{`No ${label ?? "options"} available`}
 							</div>
 						) : (
@@ -65,7 +80,7 @@ export function CustomSelect({
 								<SelectItem
 									key={opt.value}
 									value={opt.value}
-									className="py-3 max-md:text-sm"
+									className={sm ? "py-1.5 text-xs" : "py-3 max-md:text-sm"}
 								>
 									{opt.name}
 								</SelectItem>

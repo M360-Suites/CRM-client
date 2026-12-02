@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
+import { CustomSelect } from "@/components/custom/common/customSelect";
 
 // Form controls for the step setup panels, styled after the design.
 
@@ -17,10 +17,12 @@ export function Field({
 	className?: string;
 }) {
 	return (
-		<label className={`flex flex-col gap-1 ${className}`}>
+		// A div, not a <label>: a label re-clicks the dropdown button inside it,
+		// which closes the menu as soon as it opens
+		<div role="group" aria-label={label} className={`flex flex-col gap-1 ${className}`}>
 			<span className="text-sm font-medium text-[#4A4A4A]">{label}</span>
 			{children}
-		</label>
+		</div>
 	);
 }
 
@@ -38,44 +40,30 @@ export function TextArea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement
 	);
 }
 
+// The app's shared dropdown, sized to match the other panel controls
 export function SelectInput({
 	value,
 	onChange,
 	options,
-	placeholder,
+	placeholder = "Select an option",
 }: {
 	value: string;
 	onChange: (value: string) => void;
 	options: { value: string; label: string }[] | string[];
 	placeholder?: string;
 }) {
-	const opts = options.map((o) =>
-		typeof o === "string" ? { value: o, label: o } : o,
-	);
 	return (
-		<span className="relative">
-			<select
-				value={value}
-				onChange={(e) => onChange(e.target.value)}
-				className={`${control} appearance-none pr-9 cursor-pointer ${value ? "" : "text-[#4A4A4A]/80"}`}
-			>
-				{placeholder && (
-					<option value="" disabled>
-						{placeholder}
-					</option>
-				)}
-				{opts.map((o) => (
-					<option key={o.value} value={o.value}>
-						{o.label}
-					</option>
-				))}
-			</select>
-			<ChevronDown
-				size={16}
-				color="#0F172A"
-				className="pointer-events-none absolute right-6 top-1/2 -translate-y-1/2"
-			/>
-		</span>
+		<CustomSelect
+			value={value || undefined}
+			onChange={onChange}
+			placeholder={placeholder}
+			selectable={options.map((o) =>
+				typeof o === "string"
+					? { value: o, name: o }
+					: { value: o.value, name: o.label },
+			)}
+			size="sm"
+		/>
 	);
 }
 

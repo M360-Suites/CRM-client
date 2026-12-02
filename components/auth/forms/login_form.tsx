@@ -39,7 +39,10 @@ export default function LoginForm() {
 
 	const onSubmit: SubmitHandler<LoginRequestData> = async (data) => {
 		loginUser(data, {
-			onSuccess: () => {
+			onSuccess: (response) => {
+				// apiClient returns failures as { status: false } instead of throwing,
+				// so only navigate when the login actually succeeded
+				if (!response.status) return;
 				const cookieKey =
 					storage?.REDIRECT_AFTER_LOGIN || "REDIRECT_AFTER_LOGIN";
 				let redirectUrl = getCookie(cookieKey);

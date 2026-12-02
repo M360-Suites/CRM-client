@@ -9,6 +9,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { CustomButton } from "@/components/custom/common/customButton";
+import { CustomSelect } from "@/components/custom/common/customSelect";
 import { AUDIENCES } from "../data";
 
 export default function PublishModal({
@@ -45,16 +46,15 @@ export default function PublishModal({
 							a test email or add contacts before publishing.
 						</p>
 						<div className="flex gap-2">
-							<select
-								aria-label="Contacts"
+							<CustomSelect
+								className="flex-1"
 								value={group}
-								onChange={(e) => setGroup(e.target.value)}
-								className="flex-1 min-w-0 h-9 rounded-md border border-[#E3E4E8] bg-white px-3 text-[12.5px] text-[#626771] outline-none cursor-pointer"
-							>
-								{AUDIENCES.map((a) => (
-									<option key={a}>{a}</option>
-								))}
-							</select>
+								onChange={setGroup}
+								placeholder="Contacts"
+								selectable={AUDIENCES.map((a) => ({ value: a, name: a }))}
+								size="sm"
+								triggerClassName="rounded-md bg-white"
+							/>
 							<Link
 								href="/contacts"
 								className="h-9 flex items-center rounded-md bg-[#EBECEF] px-4 text-[12.5px] font-bold text-[#1E2024] hover:bg-[#E2E4E8]"

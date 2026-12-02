@@ -98,7 +98,7 @@ function Node({
 			onClick={onSelect}
 			className={`flex items-center justify-center gap-2 bg-white px-4 text-base font-medium text-black cursor-pointer ${
 				small ? "w-57.5 h-14" : "w-71.5 h-17.5"
-			} ${selected ? "outline-2 outline-[#0076D6]" : "outline outline-[#D9E1E8] hover:outline-[#0076D6]/60"}`}
+			} ${selected ? "step-active" : "outline outline-[#D9E1E8] hover:outline-[#0076D6]/60"}`}
 		>
 			<Icon size={20} className="shrink-0" />
 			<span className="truncate">{label}</span>
@@ -128,7 +128,7 @@ function EmailNode({
 					onSelect();
 				}
 			}}
-			className={`w-71.5 bg-white text-left cursor-pointer ${selected ? "outline-2 outline-[#0076D6]" : "outline outline-[#D9E1E8] hover:outline-[#0076D6]/60"}`}
+			className={`w-71.5 bg-white text-left cursor-pointer ${selected ? "step-active" : "outline outline-[#D9E1E8] hover:outline-[#0076D6]/60"}`}
 		>
 			<span className="flex items-center justify-center gap-2 h-11 border-b border-[#D9E1E8] text-base font-medium text-black">
 				<Icon size={20} />

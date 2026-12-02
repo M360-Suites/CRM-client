@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { PanelRightClose, PanelRightOpen } from "lucide-react";
 import { toast } from "sonner";
 import { useAutomationStore } from "@/stores/automation/automation_store";
 import { useBulkEmailStore } from "@/stores/bulk_email/bulk_email_store";
@@ -44,6 +45,13 @@ function Builder({ initial }: { initial: Automation }) {
 	const { state: automation, set, undo, redo, canUndo, canRedo } =
 		useHistory(initial);
 	const [selected, setSelected] = useState<string | null>("trigger");
+	// The setup panel can be folded away to give the canvas more room;
+	// picking a step opens it again
+	const [panelOpen, setPanelOpen] = useState(true);
+	const selectStep = (id: string | null) => {
+		setSelected(id);
+		if (id) setPanelOpen(true);
+	};
 	const [publishing, setPublishing] = useState(false);
 	const [published, setPublished] = useState(false);
 	// Email step waiting for a design, with the panel values to keep
@@ -157,8 +165,8 @@ function Builder({ initial }: { initial: Automation }) {
 				onTitleChange={(name) => set((a) => ({ ...a, name }))}
 				center={
 					<div className="flex items-center gap-1 max-lg:hidden">
-						<span className="text-base font-semibold text-white">Status:</span>
-						<span className="rounded-lg bg-white px-6 py-1.5 text-xs capitalize text-[#0091FE]">
+						<span className="text-sm font-semibold text-white">Status:</span>
+						<span className="rounded-md bg-white px-3 py-1 text-xs capitalize text-[#0091FE]">
 							{automation.status}
 						</span>
 					</div>
@@ -181,28 +189,52 @@ function Builder({ initial }: { initial: Automation }) {
 			<div className="flex max-lg:flex-col flex-1">
 				<div
 					className="flex-1 min-w-0 overflow-auto lg:m-2.5 bg-[#F7FAFC] bg-[radial-gradient(#6B7D9180_1px,transparent_1px)] bg-size-[16px_16px] max-lg:min-h-[70vh]"
-					onClick={(e) => e.target === e.currentTarget && setSelected(null)}
+					onClick={(e) => e.target === e.currentTarget && selectStep(null)}
 				>
 					<WorkflowCanvas
 						trigger={automation.trigger}
 						steps={automation.steps}
 						selected={selected}
-						onSelect={setSelected}
+						onSelect={selectStep}
 						onAdd={(at, type) => {
 							const created = createStep(type);
 							setSteps((steps) => insertStep(steps, at, created));
-							setSelected(created.id);
+							selectStep(created.id);
 						}}
 					/>
 				</div>
 
-				<aside className="lg:w-[383px] w-full shrink-0 bg-white border border-[#D9E1E8] rounded-lg px-5 pt-6 pb-10 lg:sticky lg:top-29 lg:h-[calc(100vh-7.25rem)] overflow-y-auto">
-					{panel ?? (
-						<p className="pt-10 text-center text-sm text-[#64748B]">
-							Select a step to set it up, or use + to add one.
-						</p>
-					)}
-				</aside>
+				{panelOpen ? (
+					<aside className="relative lg:w-[383px] w-full shrink-0 bg-white border border-[#D9E1E8] rounded-lg px-5 pt-6 pb-10 lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] overflow-y-auto">
+						<button
+							onClick={() => setPanelOpen(false)}
+							aria-label="Collapse panel"
+							title="Collapse panel"
+							className="absolute top-5 right-4 p-1.5 rounded-md text-[#64748B] hover:bg-gray-100 hover:text-[#0F172A] cursor-pointer"
+						>
+							<PanelRightClose size={18} />
+						</button>
+						{panel ?? (
+							<p className="pt-10 text-center text-sm text-[#64748B]">
+								Select a step to set it up, or use + to add one.
+							</p>
+						)}
+					</aside>
+				) : (
+					<aside className="lg:w-12 w-full shrink-0 bg-white border border-[#D9E1E8] rounded-lg lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] flex lg:flex-col items-center lg:pt-5 max-lg:p-2">
+						<button
+							onClick={() => setPanelOpen(true)}
+							aria-label="Expand panel"
+							title="Expand panel"
+							className="flex lg:flex-col items-center gap-2 p-1.5 rounded-md text-[#64748B] hover:bg-gray-100 hover:text-[#0F172A] cursor-pointer"
+						>
+							<PanelRightOpen size={18} />
+							<span className="text-xs font-medium lg:[writing-mode:vertical-rl]">
+								Step setup
+							</span>
+						</button>
+					</aside>
+				)}
 			</div>
 
 			<TemplatePicker

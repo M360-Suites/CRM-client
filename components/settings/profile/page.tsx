@@ -7,6 +7,10 @@ export default function Profile() {
   const UserData = [
     { label: "Name", value: profile?.display_name },
     { label: "Email", value: profile?.email },
+    {
+      label: "Organisation",
+      value: profile?.organization?.name || "Not available yet",
+    },
     { label: "Role", value: profile?.role || "N/A" },
   ];
 
@@ -26,7 +30,7 @@ export default function Profile() {
             />
             <div className="flex flex-col w-full border rounded-lg mt-4">
               <div className="bg-[#E6F2FF] rounded-lg flex flex-col gap-3 py-4 w-full px-4">
-                {Array.from({ length: 3 }).map((_, index) => (
+                {Array.from({ length: 4 }).map((_, index) => (
                   <div
                     key={index}
                     className="w-full flex items-center justify-between"

@@ -1,6 +1,6 @@
 "use client";
 
-import { LucideIcon } from "lucide-react";
+import { LoaderCircle, LucideIcon } from "lucide-react";
 import {
 	Dialog,
 	DialogClose,
@@ -27,7 +27,8 @@ const TONES = {
 	},
 };
 
-// "Are you sure?" before an action on an automation
+// "Are you sure?" before a destructive or important action. While `pending`
+// (the request is running) both buttons are locked and it can't be closed.
 export default function ConfirmModal({
 	open,
 	onOpenChange,
@@ -36,6 +37,7 @@ export default function ConfirmModal({
 	description,
 	confirmLabel,
 	tone = "default",
+	pending = false,
 	onConfirm,
 }: {
 	open: boolean;
@@ -45,11 +47,12 @@ export default function ConfirmModal({
 	description: React.ReactNode;
 	confirmLabel: string;
 	tone?: keyof typeof TONES;
+	pending?: boolean;
 	onConfirm: () => void;
 }) {
 	const t = TONES[tone];
 	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
+		<Dialog open={open} onOpenChange={(o) => !pending && onOpenChange(o)}>
 			<DialogContent
 				showCloseButton={false}
 				className="sm:max-w-[400px] p-7 gap-0 flex flex-col items-start text-left rounded-2xl ring-0 shadow-[0_16px_40px_rgba(15,23,42,0.12)]"
@@ -66,14 +69,20 @@ export default function ConfirmModal({
 					{description}
 				</DialogDescription>
 				<div className="mt-6 grid w-full grid-cols-2 gap-2">
-					<DialogClose className="h-10 rounded-lg border border-[#D9E1E8] text-[13px] text-[#334155] hover:bg-gray-50 cursor-pointer">
+					<DialogClose
+						disabled={pending}
+						className="h-10 rounded-lg border border-[#D9E1E8] text-[13px] text-[#334155] hover:bg-gray-50 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+					>
 						Cancel
 					</DialogClose>
 					<button
 						type="button"
-						onClick={onConfirm}
-						className={`h-10 rounded-lg text-[13px] font-medium text-white cursor-pointer ${t.button}`}
+						onClick={() => !pending && onConfirm()}
+						disabled={pending}
+						aria-busy={pending}
+						className={`flex items-center justify-center gap-1.5 h-10 rounded-lg text-[13px] font-medium text-white cursor-pointer disabled:opacity-70 disabled:cursor-wait ${t.button}`}
 					>
+						{pending && <LoaderCircle size={14} className="animate-spin" />}
 						{confirmLabel}
 					</button>
 				</div>

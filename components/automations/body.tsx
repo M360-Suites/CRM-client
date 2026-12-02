@@ -38,7 +38,7 @@ import {
 	TooltipProvider,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import ConfirmModal from "./confirm_modal";
+import ConfirmModal from "@/components/custom/common/confirm_action_modal";
 import RenameModal from "./rename_modal";
 import TemplatePicker from "./template_picker";
 
@@ -220,6 +220,7 @@ function RowActions({ automation }: { automation: Automation }) {
 					open
 					onOpenChange={setRenaming}
 					name={automation.name}
+					pending={update.isPending}
 					onRename={(name) =>
 						update.mutate(
 							{ id: automation._id, name },
@@ -246,7 +247,8 @@ function RowActions({ automation }: { automation: Automation }) {
 						you turn it on.
 					</>
 				}
-				confirmLabel="Duplicate"
+				confirmLabel={create.isPending ? "Duplicating…" : "Duplicate"}
+				pending={create.isPending}
 				onConfirm={() =>
 					create.mutate(
 						{
@@ -276,7 +278,8 @@ function RowActions({ automation }: { automation: Automation }) {
 						has scheduled won&apos;t be sent. This can&apos;t be undone.
 					</>
 				}
-				confirmLabel="Delete"
+				confirmLabel={remove.isPending ? "Deleting…" : "Delete"}
+				pending={remove.isPending}
 				onConfirm={() =>
 					remove.mutate(automation._id, {
 						onSuccess: () => {
@@ -349,7 +352,8 @@ function ActiveToggle({ automation }: { automation: Automation }) {
 						later.
 					</>
 				}
-				confirmLabel="Pause"
+				confirmLabel={update.isPending ? "Pausing…" : "Pause"}
+				pending={update.isPending}
 				onConfirm={() => {
 					setActive(false);
 					setConfirmingPause(false);

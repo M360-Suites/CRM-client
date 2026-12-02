@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { AtSign, Flame, Search, Snowflake, Sun, Users, X } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { AtSign, Flame, Search, Snowflake, Sun, Upload, Users, X } from "lucide-react";
 import {
 	Dialog,
 	DialogContent,
@@ -13,15 +13,19 @@ import { useDebounced } from "@/hooks/bulk_email/use_debounced";
 import { BroadcastAudience, ContactTemperature } from "@/types/bulk_email";
 import { Contact } from "@/types/contact";
 import {
-	EXTERNAL_EMAILS_ENABLED,
 	TEMPERATURE_STYLES,
 	isAllContacts,
+	externalList,
 	parseEmails,
+	parseRecipientsCsv,
 } from "../data";
 import { Bone } from "../skeletons";
 
 const PAGE = 50;
-const MAX_EMAILS = 500;
+// The API's limit for audience.external_recipients
+const MAX_EMAILS = 10000;
+
+type Person = { email: string; name: string };
 
 const FILTERS: {
 	label: string;
@@ -62,9 +66,8 @@ function AddContactsWindow({ audience, onDone, onClose }: Props) {
 	const [search, setSearch] = useState("");
 	const [shown, setShown] = useState(PAGE);
 	const [view, setView] = useState<"contacts" | "emails">("contacts");
-	const [emails, setEmails] = useState<string[]>(
-		EXTERNAL_EMAILS_ENABLED ? (audience.emails ?? []) : [],
-	);
+	// Addresses outside the CRM (audience.external_recipients)
+	const [emails, setEmails] = useState<Person[]>(() => externalList(audience));
 	const term = useDebounced(search.trim().toLowerCase(), 200);
 
 	const emailable = useMemo(() => (contacts ?? []).filter(canEmail), [contacts]);
@@ -166,7 +169,17 @@ function AddContactsWindow({ audience, onDone, onClose }: Props) {
 	const done = () => {
 		if (!canFinish) return;
 		const base: BroadcastAudience = all ? { all: true } : { contact_ids: validIds };
-		onDone(EXTERNAL_EMAILS_ENABLED && emails.length ? { ...base, emails } : base);
+		onDone(
+			emails.length
+				? {
+						// Only pasted addresses: an explicit empty pick, never "everyone"
+						...(base.all || base.contact_ids?.length ? base : { contact_ids: [] }),
+						external_recipients: emails.map((p) =>
+							p.name ? { email: p.email, name: p.name } : p.email,
+						),
+					}
+				: base,
+		);
 	};
 
 	const counts = useMemo(() => {
@@ -205,9 +218,8 @@ function AddContactsWindow({ audience, onDone, onClose }: Props) {
 							Add recipients
 						</DialogTitle>
 						<DialogDescription className="text-xs text-[#64748B]">
-							{EXTERNAL_EMAILS_ENABLED
-								? "Pick contacts from your CRM, or paste email addresses of people who aren't in it yet."
-								: "Pick who should get this email from your contacts."}
+							Pick contacts from your CRM, or add email addresses of people who
+							aren&apos;t in it.
 						</DialogDescription>
 					</div>
 					<button
@@ -258,8 +270,7 @@ function AddContactsWindow({ audience, onDone, onClose }: Props) {
 							<span className="mt-3 px-3 text-[11px] font-medium uppercase tracking-wider text-[#94A3B8] max-md:hidden">
 								Not in your CRM
 							</span>
-							{EXTERNAL_EMAILS_ENABLED ? (
-								<button
+							<button
 									type="button"
 									onClick={() => setView("emails")}
 									className={`flex items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm cursor-pointer ${
@@ -272,23 +283,11 @@ function AddContactsWindow({ audience, onDone, onClose }: Props) {
 									<span className="flex-1 truncate">Other emails</span>
 									<span className="text-xs text-[#94A3B8]">{emails.length}</span>
 								</button>
-							) : (
-								<span
-									title="Sending to people outside your CRM is coming soon"
-									className="flex items-center gap-2.5 rounded-md px-3 py-2 text-sm text-[#94A3B8] cursor-not-allowed"
-								>
-									<AtSign size={16} className="shrink-0" />
-									<span className="flex-1 truncate">Other emails</span>
-									<span className="rounded-full bg-[#F1F5F9] px-2 py-0.5 text-[10px] font-medium text-[#64748B]">
-										Soon
-									</span>
-								</span>
-							)}
 						</div>
 					</div>
 
 					<div className="flex-1 min-w-0 min-h-0 overflow-y-auto pb-6 pr-4">
-						{EXTERNAL_EMAILS_ENABLED && view === "emails" ? (
+						{view === "emails" ? (
 							<PastedEmails emails={emails} setEmails={setEmails} contacts={contacts} />
 						) : (
 							<>
@@ -433,36 +432,61 @@ function AddContactsWindow({ audience, onDone, onClose }: Props) {
 	);
 }
 
-// "Other emails": paste addresses separated by commas (or new lines); they're
-// checked, deduplicated and shown as chips that can be removed one by one
+// "Other emails": paste addresses separated by commas (or new lines) or
+// upload a CSV; they're checked, deduplicated and shown as removable chips.
+// Nothing is saved until Done.
 function PastedEmails({
 	emails,
 	setEmails,
 	contacts,
 }: {
-	emails: string[];
-	setEmails: (emails: string[]) => void;
+	emails: Person[];
+	setEmails: (emails: Person[]) => void;
 	contacts?: Contact[];
 }) {
 	const [text, setText] = useState("");
 	const [rejected, setRejected] = useState<string[]>([]);
+	const [note, setNote] = useState("");
+	const fileRef = useRef<HTMLInputElement>(null);
 	const known = useMemo(
 		() => new Set((contacts ?? []).map((c) => c.email?.trim().toLowerCase()).filter(Boolean)),
 		[contacts],
 	);
-	const inCrm = emails.filter((e) => known.has(e));
+	const inCrm = emails.filter((e) => known.has(e.email));
+
+	// Add new people, keeping names already given and the 10,000 cap
+	const merge = (incoming: Person[]) => {
+		const have = new Set(emails.map((e) => e.email));
+		const fresh = incoming.filter((p) => !have.has(p.email));
+		const room = Math.max(0, MAX_EMAILS - emails.length);
+		setEmails([...emails, ...fresh.slice(0, room)]);
+		return { added: Math.min(fresh.length, room), over: Math.max(0, fresh.length - room), dupes: incoming.length - fresh.length };
+	};
 
 	const add = (input = text) => {
 		const { valid, invalid } = parseEmails(input);
-		const have = new Set(emails);
-		const fresh = valid.filter((e) => !have.has(e));
-		const room = MAX_EMAILS - emails.length;
-		setEmails([...emails, ...fresh.slice(0, Math.max(0, room))]);
-		setRejected([
-			...invalid,
-			...(fresh.length > room ? [`${fresh.length - room} over the ${MAX_EMAILS} limit`] : []),
-		]);
+		const { added, over } = merge(valid.map((email) => ({ email, name: "" })));
+		setRejected([...invalid, ...(over ? [`${over} over the ${MAX_EMAILS.toLocaleString()} limit`] : [])]);
+		setNote(added ? `${added} added` : "");
 		setText("");
+	};
+
+	const importCsv = async (file: File) => {
+		if (file.size > 5 * 1024 * 1024) {
+			setRejected([`${file.name} is over 5 MB`]);
+			return;
+		}
+		const { recipients, invalid, rows } = parseRecipientsCsv(await file.text());
+		const { added, over, dupes } = merge(recipients);
+		setRejected([
+			...invalid.slice(0, 20).map((r) => `row ${r.row}: ${r.value}`),
+			...(invalid.length > 20 ? [`and ${invalid.length - 20} more rows`] : []),
+			...(over ? [`${over} over the ${MAX_EMAILS.toLocaleString()} limit`] : []),
+		]);
+		setNote(
+			`${file.name}: ${added} added from ${rows} ${rows === 1 ? "row" : "rows"}` +
+				(dupes ? `, ${dupes} already on the list` : ""),
+		);
 	};
 
 	return (
@@ -472,8 +496,10 @@ function PastedEmails({
 					Send to people who aren&apos;t in your CRM
 				</span>
 				<span className="text-xs text-[#64748B]">
-					Paste email addresses separated by commas. They get this email along
-					with any contacts you picked, and aren&apos;t added to your contacts.
+					Paste addresses separated by commas, or upload a CSV with an email
+					column (and optionally names). They get this email along with any
+					contacts you picked, aren&apos;t added to your contacts, and get
+					their own unsubscribe link.
 				</span>
 			</div>
 			<div className="flex flex-col gap-2 rounded-lg border border-[#D9E1E8] bg-[#F7FAFC] p-3 focus-within:border-[#0091FE] focus-within:bg-white">
@@ -501,18 +527,41 @@ function PastedEmails({
 				/>
 				<div className="flex items-center justify-between gap-3">
 					<span className="text-[11px] text-[#94A3B8]">
-						Press Enter to add · up to {MAX_EMAILS} addresses
+						Press Enter to add · up to {MAX_EMAILS.toLocaleString()} addresses
 					</span>
-					<button
-						type="button"
-						onClick={() => add()}
-						disabled={!text.trim()}
-						className="h-8 rounded-full bg-[#0091FE] px-4 text-xs font-medium text-white hover:bg-[#0082E6] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-					>
-						Add emails
-					</button>
+					<div className="flex items-center gap-2">
+						<input
+							ref={fileRef}
+							type="file"
+							accept=".csv,text/csv,text/plain"
+							className="hidden"
+							onChange={(e) => {
+								const file = e.target.files?.[0];
+								if (file) importCsv(file);
+								e.target.value = "";
+							}}
+						/>
+						<button
+							type="button"
+							onClick={() => fileRef.current?.click()}
+							className="flex items-center gap-1.5 h-8 rounded-full border border-[#D9E1E8] bg-white px-3 text-xs text-[#334155] hover:bg-gray-50 cursor-pointer"
+						>
+							<Upload size={13} />
+							Upload CSV
+						</button>
+						<button
+							type="button"
+							onClick={() => add()}
+							disabled={!text.trim()}
+							className="h-8 rounded-full bg-[#0091FE] px-4 text-xs font-medium text-white hover:bg-[#0082E6] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+						>
+							Add emails
+						</button>
+					</div>
 				</div>
 			</div>
+
+			{note && <p className="text-xs text-[#047857]">{note}</p>}
 
 			{rejected.length > 0 && (
 				<p className="rounded-md bg-[#FEF2F2] px-3 py-2 text-xs text-[#B91C1C]">
@@ -525,13 +574,14 @@ function PastedEmails({
 				<div className="flex flex-col gap-2">
 					<div className="flex items-center justify-between">
 						<span className="text-xs font-medium text-[#334155]">
-							{emails.length} {emails.length === 1 ? "address" : "addresses"} added
+							{emails.length.toLocaleString()} {emails.length === 1 ? "address" : "addresses"} added
 						</span>
 						<button
 							type="button"
 							onClick={() => {
 								setEmails([]);
 								setRejected([]);
+								setNote("");
 							}}
 							className="text-xs text-[#64748B] hover:text-[#DC2626] cursor-pointer"
 						>
@@ -539,27 +589,34 @@ function PastedEmails({
 						</button>
 					</div>
 					<div className="flex flex-wrap gap-1.5">
-						{emails.map((e) => (
+						{emails.slice(0, 300).map((p) => (
 							<span
-								key={e}
+								key={p.email}
+								title={p.name || undefined}
 								className="flex items-center gap-1 rounded-full bg-[#E6F2FF] py-1 pl-3 pr-1 text-xs text-[#0F172A]"
 							>
-								{e}
+								{p.email}
 								<button
 									type="button"
-									aria-label={`Remove ${e}`}
-									onClick={() => setEmails(emails.filter((x) => x !== e))}
+									aria-label={`Remove ${p.email}`}
+									onClick={() => setEmails(emails.filter((x) => x.email !== p.email))}
 									className="rounded-full p-0.5 text-[#64748B] hover:bg-white hover:text-[#DC2626] cursor-pointer"
 								>
 									<X size={12} />
 								</button>
 							</span>
 						))}
+						{emails.length > 300 && (
+							<span className="px-2 py-1 text-xs text-[#64748B]">
+								and {(emails.length - 300).toLocaleString()} more
+							</span>
+						)}
 					</div>
 					{inCrm.length > 0 && (
 						<p className="text-[11px] text-[#64748B]">
 							{inCrm.length === 1 ? "One of these is" : `${inCrm.length} of these are`}{" "}
-							already a contact. They&apos;ll only get the email once.
+							already a contact, so they&apos;re sent as that contact (their name
+							and unsubscribe settings apply) and only get it once.
 						</p>
 					)}
 				</div>

@@ -24,15 +24,17 @@ const TEMPERATURE_LABELS: Record<ContactTemperature, string> = {
 export const isAllContacts = (audience?: BroadcastAudience) =>
 	!audience || (!!audience.all && !audience.contact_ids?.length);
 
-// Sending to pasted addresses that aren't CRM contacts (audience.emails).
-// Off until the backend accepts audience.emails; turn it on with
-// NEXT_PUBLIC_BROADCAST_EXTERNAL_EMAILS=true
-export const EXTERNAL_EMAILS_ENABLED =
-	process.env.NEXT_PUBLIC_BROADCAST_EXTERNAL_EMAILS === "true";
-
 // Has someone to send to: all contacts, picked contacts or pasted emails
 export const hasRecipients = (audience?: BroadcastAudience) =>
-	isAllContacts(audience) || !!audience?.contact_ids?.length || !!audience?.emails?.length;
+	isAllContacts(audience) ||
+	!!audience?.contact_ids?.length ||
+	!!audience?.external_recipients?.length;
+
+// external_recipients entries as { email, name }
+export const externalList = (audience?: BroadcastAudience) =>
+	(audience?.external_recipients ?? []).map((r) =>
+		typeof r === "string" ? { email: r, name: "" } : { email: r.email, name: r.name ?? "" },
+	);
 
 // Pull email addresses out of pasted text (commas, semicolons, spaces or new
 // lines between them, and "Name <a@b.com>" works too). Returns the valid ones,
@@ -62,7 +64,7 @@ export const parseEmails = (text: string) => {
 // Who a broadcast goes to, in a few words. Audiences are "all contacts" or a
 // picked list; older broadcasts may have been saved with a temperature group.
 export const audienceSummary = (audience?: BroadcastAudience) => {
-	const extra = audience?.emails?.length ?? 0;
+	const extra = audience?.external_recipients?.length ?? 0;
 	const plusEmails = extra ? ` + ${extra} ${extra === 1 ? "email" : "emails"}` : "";
 	if (audience?.contact_ids?.length) {
 		const n = audience.contact_ids.length;
@@ -154,4 +156,72 @@ export const personName = (
 		p.email ||
 		""
 	);
+};
+
+// Minimal CSV reader for the "Upload CSV" option: quoted fields, commas or
+// semicolons, CRLF. Matches the backend importer's rules: the email column is
+// found by header (email, email_address, e_mail, mail, or any header with
+// "email"); names come from name / full_name, or first_name + last_name;
+// a file of plain addresses with no header row works too.
+const splitCsvLine = (line: string, sep: string) => {
+	const out: string[] = [];
+	let cur = "";
+	let quoted = false;
+	for (let i = 0; i < line.length; i++) {
+		const ch = line[i];
+		if (quoted) {
+			if (ch === '"' && line[i + 1] === '"') {
+				cur += '"';
+				i++;
+			} else if (ch === '"') quoted = false;
+			else cur += ch;
+		} else if (ch === '"') quoted = true;
+		else if (ch === sep) {
+			out.push(cur.trim());
+			cur = "";
+		} else cur += ch;
+	}
+	out.push(cur.trim());
+	return out;
+};
+
+export const parseRecipientsCsv = (text: string) => {
+	const lines = text.replace(/^﻿/, "").split(/\r?\n/).filter((l) => l.trim());
+	const recipients: { email: string; name: string }[] = [];
+	const invalid: { row: number; value: string }[] = [];
+	if (!lines.length) return { recipients, invalid, rows: 0 };
+
+	const sep = (lines[0].match(/;/g)?.length ?? 0) > (lines[0].match(/,/g)?.length ?? 0) ? ";" : ",";
+	// "E-mail address" -> "e_mail_address"
+	const header = splitCsvLine(lines[0], sep).map((h) => h.toLowerCase().replace(/[\s-]+/g, "_"));
+	const emailCol = header.findIndex(
+		(h) => h === "mail" || h.includes("email") || h.includes("e_mail"),
+	);
+	const hasHeader = emailCol !== -1;
+	const col = (names: string[]) => header.findIndex((h) => names.includes(h));
+	const nameCol = hasHeader ? col(["name", "full_name", "fullname"]) : -1;
+	const firstCol = hasHeader ? col(["first_name", "firstname", "first"]) : -1;
+	const lastCol = hasHeader ? col(["last_name", "lastname", "last", "surname"]) : -1;
+
+	const seen = new Set<string>();
+	lines.slice(hasHeader ? 1 : 0).forEach((line, i) => {
+		const cells = splitCsvLine(line, sep);
+		const raw = (hasHeader ? cells[emailCol] : cells[0]) ?? "";
+		const row = i + (hasHeader ? 2 : 1);
+		const { valid } = parseEmails(raw);
+		if (valid.length !== 1) {
+			if (raw) invalid.push({ row, value: raw });
+			return;
+		}
+		const email = valid[0];
+		if (seen.has(email)) return;
+		seen.add(email);
+		const name =
+			(nameCol !== -1 ? cells[nameCol] : "") ||
+			[firstCol !== -1 ? cells[firstCol] : "", lastCol !== -1 ? cells[lastCol] : ""]
+				.filter(Boolean)
+				.join(" ");
+		recipients.push({ email, name: name ?? "" });
+	});
+	return { recipients, invalid, rows: lines.length - (hasHeader ? 1 : 0) };
 };

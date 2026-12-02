@@ -116,7 +116,7 @@ export default function PreviewPanel({
 	};
 
 	return (
-		<aside className="lg:w-96 w-full shrink-0 self-stretch bg-white">
+		<aside className="lg:w-96 w-full shrink-0 self-start bg-white rounded-xl border border-[#E2E8F0] shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_rgba(15,23,42,0.06)] overflow-hidden">
 			<div className="flex flex-col gap-1 border-b border-[#F1F5F9] px-4 py-4">
 				<h2 className="text-sm font-semibold text-[#0F172A]">
 					Preview &amp; Test Email

@@ -115,12 +115,15 @@ export interface BroadcastAudience {
 	owner_ids?: string[];
 	company_ids?: string[];
 	contact_ids?: string[];
-	// Addresses that aren't contacts in the CRM, pasted by the sender. Sent
-	// to on top of the contacts picked above. When these are the only
-	// recipients, contact_ids is sent as [] so the audience never falls back
-	// to "everyone".
-	emails?: string[];
+	// Addresses that aren't (necessarily) contacts in the CRM, pasted or
+	// imported by the sender. Sent to on top of the contacts above, and a
+	// valid audience on their own; contact_ids is then sent as [] so the
+	// audience never falls back to "everyone". Max 10,000.
+	external_recipients?: ExternalRecipient[];
 }
+
+// An address, or an address with the name used for {{contact.first_name}}
+export type ExternalRecipient = string | { email: string; name?: string };
 
 export interface BroadcastStats {
 	total?: number;
@@ -178,7 +181,11 @@ export interface BroadcastPayload {
 }
 
 export interface AudiencePreview {
+	// contacts + external
 	count: number;
+	contacts?: number;
+	// Pasted addresses that will be emailed (not already a contact, not unsubscribed)
+	external?: number;
 	// Contacts the audience matches who unsubscribed, bounced or complained
 	opted_out: number;
 	sample: { id?: string; name?: string | null; email?: string | null }[];
@@ -198,6 +205,8 @@ export type RecipientEngagement = "opened" | "clicked" | "not_opened";
 export interface BroadcastRecipient {
 	_id: string;
 	contact_id?: string | null;
+	// True for addresses that aren't contacts in the CRM
+	external?: boolean;
 	name?: string | null;
 	email?: string | null;
 	status: RecipientStatus;

@@ -40,12 +40,7 @@ export function proxy(request: NextRequest) {
   if (isProtectedRoute) {
     // Not authenticated or token expired -> require login
     if (!hasValidToken) {
-      const loginUrl = new URL(`/login`, request.url);
-      loginUrl.searchParams.set(
-        "r",
-        !accessToken ? "auth_required" : "token_expired",
-      );
-      const response = NextResponse.redirect(loginUrl);
+      const response = NextResponse.redirect(new URL(`/login`, request.url));
 
       // Clear sensitive cookies
       response.cookies.delete(storage.ACCESS_TOKEN);
@@ -59,18 +54,6 @@ export function proxy(request: NextRequest) {
         httpOnly: false,
         maxAge: 60 * 5, // store for 5 mins
       });
-
-      // optional client-friendly notice (client can read and display)
-      response.cookies.set(
-        "auth_notice",
-        JSON.stringify({
-          type: !accessToken ? "auth_required" : "token_expired",
-          message: !accessToken
-            ? "Please sign in to access that page."
-            : "Your session has expired. Please sign in again.",
-        }),
-        { path: "/", httpOnly: false, maxAge: 60 * 5 },
-      );
 
       return response;
     }

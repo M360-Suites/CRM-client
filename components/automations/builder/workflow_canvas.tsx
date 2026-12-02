@@ -1,19 +1,29 @@
 "use client";
 
 import { useState } from "react";
-import { Plus } from "lucide-react";
+import { Plus, User, UserCog } from "lucide-react";
 import {
 	Popover,
 	PopoverContent,
 	PopoverTrigger,
 } from "@/components/ui/popover";
-import EmailCanvas from "@/components/bulk_email/editor/email_canvas";
+import SavedThumbnail from "@/components/bulk_email/templates/saved_thumbnail";
 import { StepType, TriggerConfig, WorkflowStep } from "@/types/automation";
-import { STEP_LABELS, stepLabel, triggerLabel } from "../data";
+import { STEP_LABELS, recipientLabel, stepLabel, triggerLabel } from "../data";
 import { InsertPoint } from "../workflow";
 import { STEP_ICONS } from "./panels";
 
-const ADDABLE: StepType[] = ["delay", "email", "split", "action"];
+// What "+" can add at a position. Automations run as one optional wait
+// followed by one email (the /email-triggers shape), so only those are offered,
+// each once, and the wait only above the email.
+const addable = (steps: WorkflowStep[], index: number): StepType[] => {
+	const emailAt = steps.findIndex((s) => s.type === "email");
+	const hasDelay = steps.some((s) => s.type === "delay");
+	return [
+		...(!hasDelay && (emailAt === -1 || index <= emailAt) ? (["delay"] as const) : []),
+		...(emailAt === -1 ? (["email"] as const) : []),
+	];
+};
 
 const Line = ({ className = "h-12" }: { className?: string }) => (
 	<span className={`block w-px bg-[#A4A4A4] ${className}`} />
@@ -21,14 +31,18 @@ const Line = ({ className = "h-12" }: { className?: string }) => (
 
 function AddStep({
 	at,
+	options,
 	onAdd,
 	last,
 }: {
 	at: InsertPoint;
+	options: StepType[];
 	onAdd: (at: InsertPoint, type: StepType) => void;
 	last?: boolean;
 }) {
 	const [open, setOpen] = useState(false);
+	// Nothing more fits here: keep the connecting line, drop the button
+	if (options.length === 0) return last ? null : <Line />;
 	return (
 		<div className="flex flex-col items-center">
 			<Line />
@@ -51,8 +65,11 @@ function AddStep({
 					<p className="py-3 text-center text-base text-black border-b border-[#D9E1E8]">
 						Add new steps
 					</p>
-					<div className="grid grid-cols-4 py-2 border-b border-[#D9E1E8]">
-						{ADDABLE.map((type) => {
+					<div
+						className="grid py-2 border-b border-[#D9E1E8]"
+						style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
+					>
+						{options.map((type) => {
 							const Icon = STEP_ICONS[type];
 							return (
 								<button
@@ -70,7 +87,7 @@ function AddStep({
 						})}
 					</div>
 					<p className="py-3 text-center text-xs text-[#4A4A4A]">
-						Choose a step to continue your workflow
+						An automation is one optional wait, then one email
 					</p>
 				</PopoverContent>
 			</Popover>
@@ -108,10 +125,12 @@ function Node({
 
 function EmailNode({
 	step,
+	trigger,
 	selected,
 	onSelect,
 }: {
 	step: Extract<WorkflowStep, { type: "email" }>;
+	trigger: TriggerConfig;
 	selected: boolean;
 	onSelect: () => void;
 }) {
@@ -135,10 +154,30 @@ function EmailNode({
 				<span className="truncate">{stepLabel(step)}</span>
 			</span>
 			<span className="block p-3.5">
-				<span className="block h-46.5 overflow-hidden rounded-lg bg-[#F2F7FB] pointer-events-none">
-					<span className="block w-[640px] origin-top-left scale-40">
-						<EmailCanvas size="md" content={step.config.content} />
+				{step.config.template_id ? (
+					<span className="block h-46.5 overflow-hidden rounded-lg border border-[#E2E8F0] bg-[#F2F7FB] pointer-events-none">
+						<SavedThumbnail id={step.config.template_id} />
 					</span>
+				) : (
+					<span className="flex h-46.5 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-[#B6C2CF] bg-[#F8FAFC] text-center">
+						<span className="text-sm font-medium text-[#334155]">
+							No template yet
+						</span>
+						<span className="text-xs text-[#64748B]">
+							Click to choose one
+						</span>
+					</span>
+				)}
+			</span>
+			<span className="flex items-center gap-1.5 border-t border-[#D9E1E8] px-3.5 py-2.5 text-xs text-[#475569]">
+				{step.config.recipient === "deal_owner" ? (
+					<UserCog size={14} className="shrink-0 text-[#0091FE]" />
+				) : (
+					<User size={14} className="shrink-0 text-[#0091FE]" />
+				)}
+				<span className="truncate">
+					To:{" "}
+					<span className="font-medium text-[#0F172A]">{recipientLabel(trigger, step.config.recipient ?? "contact", true)}</span>
 				</span>
 			</span>
 		</div>
@@ -146,6 +185,8 @@ function EmailNode({
 }
 
 interface ListProps {
+	// What starts the automation; email boxes word their recipient after it
+	trigger: TriggerConfig;
 	selected: string | null;
 	onSelect: (id: string) => void;
 	onAdd: (at: InsertPoint, type: StepType) => void;
@@ -166,6 +207,7 @@ function StepList({
 		<>
 			<AddStep
 				at={{ parentId, path, index: 0 }}
+				options={addable(steps, 0)}
 				onAdd={props.onAdd}
 				last={steps.length === 0}
 			/>
@@ -174,6 +216,7 @@ function StepList({
 					{step.type === "email" ? (
 						<EmailNode
 							step={step}
+							trigger={props.trigger}
 							selected={props.selected === step.id}
 							onSelect={() => props.onSelect(step.id)}
 						/>
@@ -215,6 +258,7 @@ function StepList({
 					)}
 					<AddStep
 						at={{ parentId, path, index: i + 1 }}
+						options={addable(steps, i + 1)}
 						onAdd={props.onAdd}
 						last={i === steps.length - 1}
 					/>
@@ -225,10 +269,10 @@ function StepList({
 }
 
 export default function WorkflowCanvas({
-	trigger,
 	steps,
 	...props
-}: ListProps & { trigger: TriggerConfig; steps: WorkflowStep[] }) {
+}: ListProps & { steps: WorkflowStep[] }) {
+	const { trigger } = props;
 	return (
 		<div className="min-w-max flex flex-col items-center px-10 pt-24 pb-40">
 			<Node

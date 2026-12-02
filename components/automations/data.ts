@@ -3,42 +3,45 @@ import {
 	Automation,
 	DelayConfig,
 	DelayUnit,
+	EmailRecipient,
 	EmailStepConfig,
 	SplitCategory,
 	SplitConfig,
 	StepType,
-	TriggerCategory,
 	TriggerConfig,
+	TriggerEvent,
 	WorkflowStep,
-	WorkflowTemplate,
 } from "@/types/automation";
-import {
-	DEFAULT_TEMPLATE_NAME,
-	createDefaultContent,
-} from "@/components/bulk_email/data";
 
 // Options and placeholder data for the automations UI. Everything lives in the
 // client store until the automation endpoints exist.
 
-export const TRIGGER_CATEGORIES: { value: TriggerCategory; label: string }[] = [
-	{ value: "pipeline", label: "Pipeline" },
-	{ value: "bulk_email", label: "Bulk Email" },
+export const TRIGGER_EVENTS: {
+	value: TriggerEvent;
+	label: string;
+	description: string;
+}[] = [
+	{
+		value: "deal.stage_entered",
+		label: "Deal enters a stage",
+		description: "When a deal is moved into a stage you pick",
+	},
+	{
+		value: "deal.created",
+		label: "Deal is created",
+		description: "As soon as a new deal is added",
+	},
+	{
+		value: "deal.won",
+		label: "Deal is won",
+		description: "When a deal moves to a won stage",
+	},
+	{
+		value: "deal.lost",
+		label: "Deal is lost",
+		description: "When a deal moves to a lost stage",
+	},
 ];
-
-export const TRIGGER_GROUPS: Record<TriggerCategory, string[]> = {
-	pipeline: ["Awotech new leads", "Enterprise deals", "Partnerships"],
-	bulk_email: ["Hot", "Warm", "Cold"],
-};
-
-export const TRIGGER_EVENTS: Record<TriggerCategory, string[]> = {
-	pipeline: ["Leads", "Qualified", "Proposal", "Negotiation", "Won", "Lost"],
-	bulk_email: [
-		"User subscribes",
-		"Email is opened",
-		"Link is clicked",
-		"Email is unsubscribed from",
-	],
-};
 
 export const DELAY_UNITS: { value: DelayUnit; label: string }[] = [
 	{ value: "minutes", label: "Minute" },
@@ -92,8 +95,6 @@ export const ACTIONS = [
 	"Remove tag from subscriber",
 ];
 
-export const AUDIENCES = ["Hot Contacts", "Warm Contacts", "Cold Contacts", "All Contacts"];
-
 export const STEP_LABELS: Record<StepType, string> = {
 	delay: "Delay",
 	email: "Email",
@@ -102,22 +103,73 @@ export const STEP_LABELS: Record<StepType, string> = {
 };
 
 export const createTrigger = (): TriggerConfig => ({
-	title: "User subscribes",
-	category: "pipeline",
-	group: TRIGGER_GROUPS.pipeline[0],
 	event: "",
+	stage_id: null,
+	stage_name: "",
+	min_deal_value: null,
 });
 
 const createEmailConfig = (): EmailStepConfig => ({
 	title: "Send Email",
-	sender_name: "CRM360",
-	sender_email: "",
-	preview_text: "",
 	template_id: null,
-	template_name: DEFAULT_TEMPLATE_NAME,
-	ab_test: false,
-	content: createDefaultContent(),
+	template_name: "",
+	recipient: "contact",
 });
+
+// Who an email goes to, worded after the trigger: with "Deal enters Lead"
+// the customer option reads "Customers in the Lead stage".
+// `short` is for the canvas: "To: customers in Lead".
+export const recipientLabel = (
+	trigger: TriggerConfig,
+	recipient: EmailRecipient,
+	short = false,
+) => {
+	if (recipient === "deal_owner")
+		return short ? "deal owner" : "The deal owner (internal reminder)";
+	const stage = trigger.stage_name;
+	switch (trigger.event) {
+		case "deal.stage_entered":
+			return short
+				? `customers in ${stage || "the stage"}`
+				: `Customers in the ${stage ? `${stage} stage` : "chosen stage"}`;
+		case "deal.created":
+			return short ? "customers with a new deal" : "Customers with a new deal";
+		case "deal.won":
+			return short ? "customers whose deal is won" : "Customers whose deal is won";
+		case "deal.lost":
+			return short ? "customers whose deal is lost" : "Customers whose deal is lost";
+		default:
+			return short ? "customer on the deal" : "The customer on the deal";
+	}
+};
+
+export const recipientOptions = (trigger: TriggerConfig) =>
+	(["contact", "deal_owner"] as const).map((value) => ({
+		value,
+		label: recipientLabel(trigger, value),
+	}));
+
+// The line under the delay choice, worded after the trigger
+export const delayHint = (trigger: TriggerConfig, c: DelayConfig) => {
+	const stage = trigger.event === "deal.stage_entered" ? trigger.stage_name : "";
+	if (c.wait_for === "immediately")
+		return stage ? `As soon as a deal drops into ${stage}.` : "The moment it happens to the deal.";
+	if (c.wait_for === "time_delay") {
+		const after = `${c.amount} ${unitLabel(c.amount, c.unit)}`;
+		return stage
+			? `${after} after a deal enters ${stage}, and only if it's still in ${stage} by then.`
+			: `${after} after it happens to the deal.`;
+	}
+	return "Waits until that date before the next step.";
+};
+
+// The line under "Who gets this email?"
+export const recipientHint = (trigger: TriggerConfig, recipient: EmailRecipient) => {
+	if (recipient === "deal_owner") return "Whoever on your team owns the deal, as a reminder.";
+	if (trigger.event === "deal.stage_entered" && trigger.stage_name)
+		return `Each customer gets this when their deal enters ${trigger.stage_name}. Customers already in ${trigger.stage_name} when you publish won't get it. Anyone who unsubscribed is skipped.`;
+	return "Each customer gets this when it happens to their deal. Anyone who unsubscribed is skipped.";
+};
 
 const createDelayConfig = (): DelayConfig => ({
 	title: "",
@@ -163,6 +215,7 @@ export const stepLabel = (step: WorkflowStep) => {
 		case "delay": {
 			const c = step.config;
 			if (c.title) return c.title;
+			if (c.wait_for === "immediately") return "send immediately";
 			if (c.wait_for === "specific_date")
 				return c.date ? `wait until ${c.date}` : "wait until a date";
 			return `wait ${c.amount} ${unitLabel(c.amount, c.unit)}`;
@@ -174,13 +227,18 @@ export const stepLabel = (step: WorkflowStep) => {
 	}
 };
 
-export const triggerLabel = (trigger: TriggerConfig) =>
-	trigger.title ||
-	(trigger.event
-		? trigger.category === "pipeline"
-			? `Deal moves to ${trigger.event}`
-			: trigger.event
-		: "Choose a trigger");
+// "Deal enters Proposal", "Deal is won", ...
+export const triggerLabel = (trigger: TriggerConfig) => {
+	if (trigger.event === "deal.stage_entered")
+		return trigger.stage_name ? `Deal enters ${trigger.stage_name}` : "Deal enters a stage";
+	return TRIGGER_EVENTS.find((e) => e.value === trigger.event)?.label ?? "Choose a trigger";
+};
+
+// The extra condition under the trigger, e.g. "Deals worth 500,000 or more"
+export const triggerCondition = (trigger: TriggerConfig) =>
+	trigger.min_deal_value
+		? `Deals worth ${trigger.min_deal_value.toLocaleString()} or more`
+		: "Any deal value";
 
 export const countEmails = (steps: WorkflowStep[]): number =>
 	steps.reduce(
@@ -191,66 +249,18 @@ export const countEmails = (steps: WorkflowStep[]): number =>
 		0,
 	);
 
-const welcomeSeries = () => ({
-	name: "Welcome Email",
-	trigger: createTrigger(),
-	steps: [createStep("email"), createStep("delay")],
-});
-
-const WORKFLOW_CATEGORIES = [
-	"Welcome & Lead Nurture",
-	"Re-engagement",
-	"Sales follow-up",
-	"Onboarding",
-	"Events",
-	"Feedback & Reviews",
-	"Win-back",
-];
-
-const TEMPLATE_DESCRIPTION =
-	"Send personalized welcome messages and guide new subscribers to get the most value from your brand.";
-
-export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = WORKFLOW_CATEGORIES.flatMap(
-	(category, c) =>
-		Array.from({ length: c === 0 ? 9 : 3 }).map((_, i) => ({
-			_id: `wf-${c}-${i}`,
-			name: "Welcome (Events)",
-			description: TEMPLATE_DESCRIPTION,
-			category,
-			build: welcomeSeries,
-		})),
-);
-
+// A new, unsaved automation. A fresh one starts with an email step so the
+// builder shows the shape the API supports: trigger -> (wait) -> email.
 export const createAutomation = (
-	from?: Pick<Automation, "name" | "trigger" | "steps">,
+	from?: Partial<Pick<Automation, "name" | "trigger" | "steps">>,
 ): Automation => ({
-	_id: crypto.randomUUID(),
+	_id: "new",
 	name: from?.name ?? "Untitled automation",
 	status: "draft",
 	active: false,
 	trigger: from?.trigger ?? createTrigger(),
-	steps: from?.steps ?? [],
-	audience: AUDIENCES[0],
-	send_at: null,
-	stats: { clicks: 0, sent: 0, opens: 0 },
+	steps: from?.steps ?? [createStep("email")],
+	sent_count: 0,
+	last_fired_at: null,
 	updated_at: new Date().toISOString(),
 });
-
-export const MOCK_AUTOMATIONS: Automation[] = [
-	{
-		...createAutomation({
-			name: "Welcome Email Series",
-			trigger: {
-				title: "Subscriber subscribes",
-				category: "bulk_email",
-				group: "Newsletter sign up form",
-				event: "User subscribes",
-			},
-			steps: welcomeSeries().steps,
-		}),
-		_id: "auto-1",
-		status: "published",
-		active: true,
-		updated_at: "2026-10-24T10:42:00",
-	},
-];

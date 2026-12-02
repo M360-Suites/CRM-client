@@ -4,6 +4,9 @@ import { CustomSelect } from "@/components/custom/common/customSelect";
 
 // Form controls for the step setup panels, styled after the design.
 
+// Builder toasts sit bottom right, clear of the blue header and its buttons
+export const BUILDER_TOAST = { position: "bottom-right" } as const;
+
 const control =
 	"w-full h-10 rounded-lg border border-[#E8E8E8] bg-white px-3 text-xs text-[#4A4A4A] outline-none focus:border-[#0091FE]";
 

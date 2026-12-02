@@ -10,6 +10,7 @@ import {
 	Copy,
 	Ellipsis,
 	LayoutGrid,
+	Pause,
 	Pencil,
 	Plus,
 	Search,
@@ -20,47 +21,100 @@ import moment from "moment";
 import { toast } from "sonner";
 import { CustomButton } from "@/components/custom/common/customButton";
 import { CustomPopover } from "@/components/custom/common/customPopover";
-import { useAutomationStore } from "@/stores/automation/automation_store";
+import {
+	useCreateEmailTrigger,
+	useDeleteEmailTrigger,
+	useEmailTriggers,
+	useUpdateEmailTrigger,
+} from "@/hooks/automations/email_triggers";
 import { Automation, AutomationStatus } from "@/types/automation";
-import { createAutomation, triggerLabel, WORKFLOW_TEMPLATES, countEmails } from "./data";
+import { fromTrigger, toInput } from "./api";
+import { useEmailTemplates } from "@/hooks/bulk_email/templates";
+import SavedThumbnail from "@/components/bulk_email/templates/saved_thumbnail";
+import { triggerCondition, triggerLabel } from "./data";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipProvider,
+	TooltipTrigger,
+} from "@/components/ui/tooltip";
+import ConfirmModal from "./confirm_modal";
+import RenameModal from "./rename_modal";
 import TemplatePicker from "./template_picker";
 
 const TABS: { label: string; value: AutomationStatus | "all" }[] = [
 	{ label: "All", value: "all" },
+	{ label: "Active", value: "active" },
+	{ label: "Paused", value: "paused" },
 	{ label: "Drafts", value: "draft" },
-	{ label: "Scheduled", value: "scheduled" },
-	{ label: "Published", value: "published" },
 ];
 
 const STATUS_STYLES: Record<AutomationStatus, string> = {
 	draft: "bg-[#FEF3C7] text-[#F59E0B]",
-	scheduled: "bg-[#E6F2FF] text-[#0076D6]",
-	published: "bg-[#DFF8EF] text-[#00A16E]",
+	active: "bg-[#DFF8EF] text-[#00A16E]",
+	paused: "bg-[#F1F5F9] text-[#64748B]",
 };
+
+const errorText = (e: unknown) =>
+	e instanceof Error ? e.message : "Something went wrong";
 
 const PAGE_SIZE = 10;
 
-const WORKFLOW_CATEGORIES = [...new Set(WORKFLOW_TEMPLATES.map((t) => t.category))].map(
-	(c) => ({ value: c, label: c }),
-);
-
-const WORKFLOW_ITEMS = WORKFLOW_TEMPLATES.map((t) => ({
-	id: t._id,
-	name: t.name,
-	description: t.description,
-	category: t.category,
-	meta: `Email (${countEmails(t.build().steps)})`,
-}));
-
+// New automation (opens unsaved in the builder), optionally already sending
+// one of the team's saved templates
 function useCreateFromTemplate() {
 	const router = useRouter();
-	const { saveAutomation } = useAutomationStore();
-	return (templateId?: string) => {
-		const template = WORKFLOW_TEMPLATES.find((t) => t._id === templateId);
-		const automation = createAutomation(template?.build());
-		saveAutomation(automation);
-		router.push(`/automations/${automation._id}`);
-	};
+	return (template?: { id: string; name: string }) =>
+		router.push(
+			template
+				? `/automations/new?${new URLSearchParams({ template: template.id, name: template.name })}`
+				: "/automations/new",
+		);
+}
+
+// The "Templates" browser: the team's saved email templates (Bulk Email ->
+// Templates). Picking one starts an automation that sends it.
+function TemplateBrowser({
+	onOpenChange,
+	onUse,
+}: {
+	onOpenChange: (open: boolean) => void;
+	onUse: (template: { id: string; name: string }) => void;
+}) {
+	const { data, isLoading } = useEmailTemplates({ limit: 100 });
+	const items = (data?.data ?? []).map((t) => ({
+		id: t._id,
+		name: t.name,
+		description: t.subject ? `Subject: ${t.subject}` : "No subject yet",
+		category: "mine",
+	}));
+
+	return (
+		<TemplatePicker
+			open
+			onOpenChange={onOpenChange}
+			title="Start from an email template"
+			categories={[{ value: "mine", label: "My templates" }]}
+			items={items}
+			loading={isLoading}
+			renderPreview={(id) => <SavedThumbnail id={id} />}
+			empty={
+				<>
+					You haven&apos;t saved any email templates yet.
+					<Link
+						href="/bulk-email/templates/new"
+						className="text-[#0091FE] hover:underline"
+					>
+						Create one in Bulk Email
+					</Link>
+				</>
+			}
+			onUse={(id) => {
+				const t = items.find((i) => i.id === id);
+				if (t) onUse({ id: t.id, name: t.name });
+			}}
+		/>
+	);
 }
 
 function EmptyState({ onBrowse }: { onBrowse: () => void }) {
@@ -75,14 +129,16 @@ function EmptyState({ onBrowse }: { onBrowse: () => void }) {
 					Make emails and texts work while you&apos;re off the clock!
 				</p>
 				<ul className="mt-9 flex flex-col gap-4 text-base text-[#0F172A]">
-					{["Automated emails & texts", "Premade workflows", "Advanced triggers"].map(
-						(item) => (
-							<li key={item} className="flex items-center gap-2">
-								<Check size={16} color="#00A16E" />
-								{item}
-							</li>
-						),
-					)}
+					{[
+						"Automated emails & texts",
+						"Premade workflows",
+						"Advanced triggers",
+					].map((item) => (
+						<li key={item} className="flex items-center gap-2">
+							<Check size={16} color="#00A16E" />
+							{item}
+						</li>
+					))}
 				</ul>
 				<div className="mt-14 flex flex-wrap items-center gap-3">
 					<CustomButton
@@ -110,92 +166,202 @@ function EmptyState({ onBrowse }: { onBrowse: () => void }) {
 }
 
 function RowActions({ automation }: { automation: Automation }) {
-	const { saveAutomation, deleteAutomation } = useAutomationStore();
+	const update = useUpdateEmailTrigger();
+	const create = useCreateEmailTrigger();
+	const remove = useDeleteEmailTrigger();
+	const [renaming, setRenaming] = useState(false);
+	const [confirming, setConfirming] = useState<"duplicate" | "delete" | null>(
+		null,
+	);
+	// Same menu style as the Bulk Email list
 	const item =
-		"flex items-center justify-center gap-2 px-4 py-3 text-xs text-[#0F172A] hover:bg-gray-50 cursor-pointer border-b border-[#E8E8E8] last:border-b-0";
+		"flex items-center gap-2 px-2 py-1.5 rounded-md text-sm text-left cursor-pointer";
 
 	return (
-		<CustomPopover
-			align="center"
-			className="!p-0 flex flex-col w-38"
-			trigger={
+		<>
+			<CustomPopover
+				align="end"
+				className="pt-2 flex flex-col w-40"
+				popoverClassname="bg-[#F7FAFC]"
+				trigger={
+					<button
+						aria-label="Automation actions"
+						className="h-8 w-8 flex items-center justify-center rounded-md text-[#94A3B8] hover:bg-[#F1F5F9] hover:text-[#334155] data-[state=open]:bg-[#F1F5F9] data-[state=open]:text-[#334155] cursor-pointer"
+					>
+						<Ellipsis size={18} />
+					</button>
+				}
+			>
 				<button
-					aria-label="Automation actions"
-					className="h-10 w-10 flex items-center justify-center rounded-lg border border-[#4A4A4A]/70 hover:bg-gray-50 cursor-pointer"
+					className={`${item} text-[#334155] hover:bg-gray-100`}
+					onClick={() => setRenaming(true)}
 				>
-					<Ellipsis size={16} color="#0F172A" />
+					<Pencil size={14} />
+					Rename
 				</button>
-			}
-		>
-			<button
-				className={item}
-				onClick={() => {
-					const name = window.prompt("Rename automation", automation.name);
-					if (name?.trim())
-						saveAutomation({ ...automation, name: name.trim() });
-				}}
-			>
-				<Pencil size={14} />
-				Rename
-			</button>
-			<button
-				className={item}
-				onClick={() => {
-					saveAutomation({
-						...structuredClone(automation),
-						_id: crypto.randomUUID(),
-						name: `${automation.name} (copy)`,
-						status: "draft",
-						active: false,
-						updated_at: new Date().toISOString(),
-					});
-					toast.success("Automation duplicated");
-				}}
-			>
-				<Copy size={14} />
-				Duplicate
-			</button>
-			<button
-				className={`${item} text-[#DC2626]`}
-				onClick={() => {
-					// TODO: call the delete endpoint once the backend adds one
-					deleteAutomation(automation._id);
-					toast.success("Automation deleted");
-				}}
-			>
-				<Trash2 size={14} color="#DC2626" />
-				Delete
-			</button>
-		</CustomPopover>
+				<button
+					className={`${item} text-[#334155] hover:bg-gray-100`}
+					onClick={() => setConfirming("duplicate")}
+				>
+					<Copy size={14} />
+					Duplicate
+				</button>
+				<span className="my-1 h-px bg-[#E2E8F0]" />
+				<button
+					className={`${item} text-[#DC2626] hover:bg-red-50`}
+					onClick={() => setConfirming("delete")}
+				>
+					<Trash2 size={14} />
+					Delete
+				</button>
+			</CustomPopover>
+			{renaming && (
+				<RenameModal
+					open
+					onOpenChange={setRenaming}
+					name={automation.name}
+					onRename={(name) =>
+						update.mutate(
+							{ id: automation._id, name },
+							{
+								onSuccess: () => {
+									toast.success("Automation renamed");
+									setRenaming(false);
+								},
+								onError: (e) => toast.error(errorText(e)),
+							},
+						)
+					}
+				/>
+			)}
+			<ConfirmModal
+				open={confirming === "duplicate"}
+				onOpenChange={(o) => !o && setConfirming(null)}
+				icon={Copy}
+				title="Duplicate this automation?"
+				description={
+					<>
+						This makes a copy called &ldquo;{automation.name} (copy)&rdquo;. The
+						copy starts as a paused draft, so it won&apos;t send anything until
+						you turn it on.
+					</>
+				}
+				confirmLabel="Duplicate"
+				onConfirm={() =>
+					create.mutate(
+						{
+							...toInput(automation),
+							name: `${automation.name} (copy)`,
+							is_active: false,
+						},
+						{
+							onSuccess: () => {
+								toast.success("Automation duplicated");
+								setConfirming(null);
+							},
+							onError: (e) => toast.error(errorText(e)),
+						},
+					)
+				}
+			/>
+			<ConfirmModal
+				open={confirming === "delete"}
+				onOpenChange={(o) => !o && setConfirming(null)}
+				icon={Trash2}
+				tone="danger"
+				title="Delete this automation?"
+				description={
+					<>
+						&ldquo;{automation.name}&rdquo; will be removed and any emails it
+						has scheduled won&apos;t be sent. This can&apos;t be undone.
+					</>
+				}
+				confirmLabel="Delete"
+				onConfirm={() =>
+					remove.mutate(automation._id, {
+						onSuccess: () => {
+							toast.success("Automation deleted");
+							setConfirming(null);
+						},
+						onError: (e) => toast.error(errorText(e)),
+					})
+				}
+			/>
+		</>
 	);
 }
 
+// On/off switch for an automation. Turning one on happens straight away;
+// pausing asks first, because emails it has already scheduled are dropped.
 function ActiveToggle({ automation }: { automation: Automation }) {
-	const { saveAutomation } = useAutomationStore();
+	const update = useUpdateEmailTrigger();
+	const [confirmingPause, setConfirmingPause] = useState(false);
+	const on = automation.active;
+
+	const setActive = (active: boolean) =>
+		update.mutate(
+			{ id: automation._id, is_active: active },
+			{
+				onSuccess: () =>
+					toast.success(active ? "Automation turned on" : "Automation paused"),
+				onError: (e) => toast.error(errorText(e)),
+			},
+		);
+
 	return (
-		<button
-			type="button"
-			role="switch"
-			aria-checked={automation.active}
-			aria-label={automation.active ? "Pause automation" : "Activate automation"}
-			onClick={() =>
-				saveAutomation({ ...automation, active: !automation.active })
-			}
-			className={`relative h-5.5 w-9 shrink-0 rounded-full transition-colors cursor-pointer ${
-				automation.active ? "bg-[#0091FE]" : "bg-[#E2E8F0]"
-			}`}
-		>
-			<span
-				className={`absolute top-0.5 h-4.5 w-4.5 rounded-full bg-white shadow transition-all ${
-					automation.active ? "left-4" : "left-0.5"
-				}`}
+		<>
+			<TooltipProvider delayDuration={200}>
+				<Tooltip>
+					<TooltipTrigger asChild>
+						<button
+							type="button"
+							role="switch"
+							aria-checked={on}
+							aria-label={on ? "Pause automation" : "Turn on automation"}
+							disabled={update.isPending}
+							onClick={() => (on ? setConfirmingPause(true) : setActive(true))}
+							className={`relative h-5.5 w-9 shrink-0 rounded-full transition-colors cursor-pointer ${
+								on ? "bg-[#0091FE]" : "bg-[#E2E8F0]"
+							}`}
+						>
+							<span
+								className={`absolute top-0.5 h-4.5 w-4.5 rounded-full bg-white shadow transition-all ${
+									on ? "left-4" : "left-0.5"
+								}`}
+							/>
+						</button>
+					</TooltipTrigger>
+					<TooltipContent side="top" sideOffset={6}>
+						{on ? "Active · click to pause" : "Paused · click to turn on"}
+					</TooltipContent>
+				</Tooltip>
+			</TooltipProvider>
+			<ConfirmModal
+				open={confirmingPause}
+				onOpenChange={setConfirmingPause}
+				icon={Pause}
+				tone="warning"
+				title="Pause this automation?"
+				description={
+					<>
+						&ldquo;{automation.name}&rdquo; will stop sending. Emails it has
+						already scheduled won&apos;t be sent, even if you turn it back on
+						later.
+					</>
+				}
+				confirmLabel="Pause"
+				onConfirm={() => {
+					setActive(false);
+					setConfirmingPause(false);
+				}}
 			/>
-		</button>
+		</>
 	);
 }
 
 export default function Body() {
-	const { automations } = useAutomationStore();
+	const { data, isLoading, isError } = useEmailTriggers();
+	const automations = useMemo(() => (data ?? []).map(fromTrigger), [data]);
 	const create = useCreateFromTemplate();
 	const [browsing, setBrowsing] = useState(false);
 	const [activeTab, setActiveTab] = useState<AutomationStatus | "all">("all");
@@ -208,7 +374,7 @@ export default function Body() {
 			(a) =>
 				(activeTab === "all" || a.status === activeTab) &&
 				(!term ||
-					[a.name, triggerLabel(a.trigger), a.trigger.group].some((v) =>
+					[a.name, triggerLabel(a.trigger)].some((v) =>
 						v.toLowerCase().includes(term),
 					)),
 		);
@@ -218,29 +384,34 @@ export default function Body() {
 	const currentPage = Math.min(page, totalPages);
 	const start = (currentPage - 1) * PAGE_SIZE;
 	const rows = filtered.slice(start, start + PAGE_SIZE);
-	const empty = automations.length === 0;
+	const empty = !isLoading && !isError && automations.length === 0;
 
 	return (
 		<div className="w-full flex flex-col gap-8 pt-8 pb-8">
 			<div className="flex max-md:flex-col max-md:items-start max-md:gap-4 items-center justify-between w-full">
-				<h2 className="xl:text-[28px] lg:text-xl/[110%] text-lg font-normal text-[#0F172A]">
-					Automations
-				</h2>
+				<div className="flex flex-col gap-1">
+					<h2 className="xl:text-2xl lg:text-xl/[110%] text-lg font-medium text-[#3A2418]">
+						Automations
+					</h2>
+					<span className="xl:text-base text-sm font-medium text-foreground">
+						Emails that send themselves when your deals move
+					</span>
+				</div>
 				{!empty && (
 					<div className="flex items-center md:gap-4 gap-2">
 						<CustomButton
 							variant="ghost"
 							onClick={() => setBrowsing(true)}
-							className="rounded-full flex items-center gap-2 md:px-6 max-md:px-4 h-12 md:h-14 text-sm"
+							className="rounded-full flex items-center gap-2 md:px-5 max-md:px-4 h-10 text-sm"
 						>
-							<LayoutGrid />
+							<LayoutGrid size={16} />
 							Templates
 						</CustomButton>
 						<CustomButton
 							onClick={() => create()}
-							className="rounded-full border-0 flex items-center gap-2 md:px-7 max-md:px-4 h-12 md:h-14 text-sm"
+							className="rounded-full border-0 flex items-center gap-2 md:px-5 max-md:px-4 h-10 text-sm"
 						>
-							<Plus />
+							<Plus size={16} />
 							Create new automation
 						</CustomButton>
 					</div>
@@ -252,8 +423,8 @@ export default function Body() {
 			) : (
 				<>
 					<div className="flex max-lg:flex-col max-lg:gap-3 max-lg:items-start items-center justify-between w-full">
-						<div className="border border-[#D9E1E8] xl:w-[633px] md:w-sm w-full rounded-full bg-white flex flex-row items-center gap-3 py-3 px-6">
-							<Search color="#3A2418" size={20} />
+						<div className="border border-[#D9E1E8] md:w-80 w-full rounded-full bg-white flex flex-row items-center gap-2 py-2.5 px-4">
+							<Search color="#3A2418" size={18} />
 							<input
 								type="text"
 								value={search}
@@ -262,14 +433,14 @@ export default function Body() {
 									setPage(1);
 								}}
 								placeholder="Search automations or triggers..."
-								className="flex-1 min-w-0 placeholder:text-[#64748B] outline-0"
+								className="flex-1 min-w-0 text-sm placeholder:text-[#64748B] outline-0"
 							/>
 						</div>
 						<div className="flex flex-row items-center gap-1 overflow-x-auto max-w-full">
 							{TABS.map((tab) => (
 								<button
 									key={tab.value}
-									className={`rounded-full min-w-25 px-4 h-11.5 cursor-pointer text-base ${
+									className={`rounded-full px-3.5 py-1.5 text-sm whitespace-nowrap cursor-pointer ${
 										tab.value === activeTab
 											? "bg-[#0091FE] text-white"
 											: "bg-white text-[#334155] border border-[#D9E1E8] hover:bg-gray-50"
@@ -309,15 +480,15 @@ export default function Body() {
 											alt=""
 											className="h-15 w-16 shrink-0 object-cover"
 										/>
-										<div className="flex flex-col gap-3 min-w-0">
-											<span className="text-[11px] font-semibold text-[#4A4A4A] truncate group-hover:underline">
+										<div className="flex flex-col gap-2 min-w-0">
+											<span className="text-sm md:text-[15px] font-semibold text-[#0F172A] truncate group-hover:underline">
 												{a.name}
 											</span>
 											<div className="flex items-center gap-3">
 												<span
 													className={`rounded-full px-3 py-1 text-[10.5px] font-semibold capitalize ${STATUS_STYLES[a.status]}`}
 												>
-													{a.status}
+													{a.status === "active" ? "Active" : a.status === "paused" ? "Paused" : "Draft"}
 												</span>
 												<span className="text-[10.5px] text-[#4A4A4A] truncate">
 													Last edited:{" "}
@@ -334,22 +505,36 @@ export default function Body() {
 												{triggerLabel(a.trigger)}
 											</span>
 											<span className="text-[10.5px] text-[#4A4A4A] truncate">
-												From: {a.trigger.group}
+												{triggerCondition(a.trigger)}
 											</span>
 										</div>
 									</div>
 
 									<div className="flex items-center justify-center gap-6 text-center">
 										{[
-											{ value: `${a.stats.clicks}%`, label: "Clicks", color: "#AF2661" },
-											{ value: a.stats.sent, label: "Email sent", color: "#0076D6" },
-											{ value: `${a.stats.opens}%`, label: "Opens", color: "#22C55E" },
+											{
+												value: a.sent_count.toLocaleString(),
+												label: "Emails sent",
+												color: "#0076D6",
+											},
+											{
+												value: a.last_fired_at
+													? moment(a.last_fired_at).fromNow()
+													: "Never",
+												label: "Last sent",
+												color: "#334155",
+											},
 										].map((s) => (
 											<div key={s.label} className="flex flex-col gap-3">
-												<span className="text-xs font-semibold" style={{ color: s.color }}>
+												<span
+													className="text-xs font-semibold"
+													style={{ color: s.color }}
+												>
 													{s.value}
 												</span>
-												<span className="text-[10.5px] text-[#4A4A4A]">{s.label}</span>
+												<span className="text-[10.5px] text-[#4A4A4A]">
+													{s.label}
+												</span>
 											</div>
 										))}
 									</div>
@@ -361,12 +546,33 @@ export default function Body() {
 								</div>
 							))}
 
-							{rows.length === 0 && (
+							{isLoading &&
+								Array.from({ length: 3 }, (_, i) => (
+									<div
+										key={i}
+										className="grid grid-cols-[3fr_2.5fr_2fr_1.5fr] items-center gap-4 bg-white px-5 py-4"
+									>
+										<div className="flex items-center gap-3">
+											<div className="h-15 w-16 bg-[#F1F5F9] animate-pulse" />
+											<div className="flex flex-col gap-2">
+												<div className="h-4 w-40 rounded bg-[#F1F5F9] animate-pulse" />
+												<div className="h-3 w-28 rounded bg-[#F1F5F9] animate-pulse" />
+											</div>
+										</div>
+										<div className="h-4 w-32 justify-self-center rounded bg-[#F1F5F9] animate-pulse" />
+										<div className="h-4 w-24 justify-self-center rounded bg-[#F1F5F9] animate-pulse" />
+										<div className="h-5 w-16 justify-self-center rounded bg-[#F1F5F9] animate-pulse" />
+									</div>
+								))}
+
+							{!isLoading && rows.length === 0 && (
 								<div className="flex flex-col items-center gap-4 py-20 bg-white">
 									<span className="text-base text-foreground">
-										{search.trim()
-											? "No automations match your search"
-											: "No automations here yet"}
+										{isError
+											? "Couldn't load your automations. Try again shortly."
+											: search.trim()
+												? "No automations match your search"
+												: "No automations here yet"}
 									</span>
 								</div>
 							)}
@@ -415,17 +621,15 @@ export default function Body() {
 				</>
 			)}
 
-			<TemplatePicker
-				open={browsing}
-				onOpenChange={setBrowsing}
-				title="Browse workflow Templates"
-				categories={WORKFLOW_CATEGORIES}
-				items={WORKFLOW_ITEMS}
-				onUse={(id) => {
-					setBrowsing(false);
-					create(id);
-				}}
-			/>
+			{browsing && (
+				<TemplateBrowser
+					onOpenChange={setBrowsing}
+					onUse={(template) => {
+						setBrowsing(false);
+						create(template);
+					}}
+				/>
+			)}
 		</div>
 	);
 }

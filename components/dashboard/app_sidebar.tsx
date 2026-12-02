@@ -25,7 +25,7 @@ import {
 	Settings,
 	LineChart,
 	Mails,
-	Zap,
+	Workflow,
 } from "lucide-react";
 import { useRouter, usePathname } from "next/navigation";
 import { useEffect } from "react";
@@ -87,6 +87,11 @@ const sideLinks: {
 		url: "/bulk-email",
 	},
 	{
+		name: "Automations",
+		icon: Workflow,
+		url: "/automations",
+	},
+	{
 		name: "Analytics",
 		icon: LineChart,
 		url: "/analytics",
@@ -95,11 +100,6 @@ const sideLinks: {
 		name: "Report",
 		icon: ChartColumn,
 		url: "/report",
-	},
-	{
-		name: "Automations",
-		icon: Zap,
-		url: "/automations",
 	},
 ];
 

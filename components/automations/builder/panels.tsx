@@ -1,40 +1,68 @@
 "use client";
 
 import { useState } from "react";
-import { Hourglass, Mail, Split, Trash2, UserPlus, Zap } from "lucide-react";
+import Link from "next/link";
+import { toast } from "sonner";
+import { useGetPipelineBoard } from "@/hooks/pipeline/get_pipeline_board";
+import {
+	ArrowRightLeft,
+	CirclePlus,
+	CircleX,
+	ExternalLink,
+	Eye,
+	Hourglass,
+	LoaderCircle,
+	Send,
+	Mail,
+	Split,
+	Trash2,
+	Trophy,
+	Zap,
+	Cog,
+} from "lucide-react";
+import {
+	useEmailTemplate,
+	useTestEmailTemplate,
+} from "@/hooks/bulk_email/templates";
+import { useUserProfile } from "@/hooks/user/profile";
+import SavedThumbnail from "@/components/bulk_email/templates/saved_thumbnail";
 import {
 	ActionConfig,
 	DelayConfig,
+	EmailRecipient,
 	EmailStepConfig,
 	SplitConfig,
 	StepType,
-	TriggerCategory,
 	TriggerConfig,
+	TriggerEvent,
 } from "@/types/automation";
 import {
 	ACTIONS,
 	DELAY_UNITS,
+	delayHint,
+	recipientHint,
+	recipientOptions,
 	SPLIT_CATEGORIES,
 	SPLIT_CONDITIONS,
-	TRIGGER_CATEGORIES,
 	TRIGGER_EVENTS,
-	TRIGGER_GROUPS,
+	triggerLabel,
 } from "../data";
 import {
+	BUILDER_TOAST,
 	Field,
 	PanelTitle,
 	SaveButton,
 	SelectInput,
-	TextArea,
 	TextInput,
 } from "./fields";
+import EmailTemplatePicker from "./email_template_picker";
 
 export const STEP_ICONS: Record<StepType | "trigger", React.ElementType> = {
-	trigger: UserPlus,
+	trigger: Zap,
 	email: Mail,
 	delay: Hourglass,
 	split: Split,
-	action: Zap,
+	action: Cog,
 };
 
 function PanelShell({
@@ -72,6 +100,13 @@ function PanelShell({
 	);
 }
 
+const EVENT_ICONS: Record<TriggerEvent, React.ElementType> = {
+	"deal.stage_entered": ArrowRightLeft,
+	"deal.created": CirclePlus,
+	"deal.won": Trophy,
+	"deal.lost": CircleX,
+};
+
 export function TriggerPanel({
 	initial,
 	onSave,
@@ -80,58 +115,154 @@ export function TriggerPanel({
 	onSave: (config: TriggerConfig) => void;
 }) {
 	const [c, setC] = useState(initial);
+	const { data: board, isLoading: stagesLoading } = useGetPipelineBoard();
+	const stages = [...(board?.stages ?? [])].sort(
+		(x, y) => x.position - y.position,
+	);
+	const wonStages = stages.filter((st) => st.is_won).map((st) => st.name);
+	const lostStages = stages.filter((st) => st.is_lost).map((st) => st.name);
+	const needsStage = c.event === "deal.stage_entered";
+	const ready = !!c.event && (!needsStage || !!c.stage_id);
+
 	return (
-		<PanelShell type="trigger" title="Trigger setup" onSave={() => onSave(c)}>
-			<Field label="Trigger title">
-				<TextInput
-					value={c.title}
-					onChange={(e) => setC({ ...c, title: e.target.value })}
-				/>
+		<PanelShell
+			type="trigger"
+			title="Trigger setup"
+			onSave={() => {
+				if (!c.event)
+					return toast.error(
+						"Choose what starts this automation",
+						BUILDER_TOAST,
+					);
+				if (needsStage && !c.stage_id)
+					return toast.error("Choose a stage", BUILDER_TOAST);
+				onSave(c);
+			}}
+		>
+			<Field label="What starts this automation?">
+				<div className="flex flex-col gap-2">
+					{TRIGGER_EVENTS.map((e) => {
+						const Icon = EVENT_ICONS[e.value];
+						const active = c.event === e.value;
+						return (
+							<button
+								key={e.value}
+								type="button"
+								aria-pressed={active}
+								onClick={() =>
+									setC({
+										...c,
+										event: e.value,
+										// A stage only applies to "enters a stage"
+										...(e.value === "deal.stage_entered"
+											? {}
+											: { stage_id: null, stage_name: "" }),
+									})
+								}
+								className={`flex items-start gap-3 rounded-lg border px-3 py-2.5 text-left cursor-pointer transition-colors ${
+									active
+										? "border-[#0091FE] bg-[#F0F7FF]"
+										: "border-[#E8E8E8] bg-white hover:border-[#B6D9FB]"
+								}`}
+							>
+								<span
+									className={`mt-0.5 rounded-md p-1.5 ${active ? "bg-[#0091FE] text-white" : "bg-[#F1F5F9] text-[#475569]"}`}
+								>
+									<Icon size={14} />
+								</span>
+								<span className="flex flex-col">
+									<span className="text-sm font-medium text-[#0F172A]">
+										{e.label}
+									</span>
+									<span className="text-xs text-[#64748B]">
+										{e.description}
+									</span>
+								</span>
+							</button>
+						);
+					})}
+				</div>
 			</Field>
-			<Field label="Select Category">
-				<SelectInput
-					value={c.category}
-					options={TRIGGER_CATEGORIES}
-					onChange={(v) => {
-						const category = v as TriggerCategory;
-						setC({
-							...c,
-							category,
-							group: TRIGGER_GROUPS[category][0],
-							event: "",
-						});
-					}}
-				/>
-			</Field>
-			<Field label="Select group">
-				<SelectInput
-					value={c.group}
-					options={
-						TRIGGER_GROUPS[c.category].includes(c.group)
-							? TRIGGER_GROUPS[c.category]
-							: [c.group, ...TRIGGER_GROUPS[c.category]]
-					}
-					onChange={(group) => setC({ ...c, group })}
-				/>
-			</Field>
-			<Field label="What will trigger the workflow?">
-				<SelectInput
-					value={c.event}
-					placeholder="What will trigger the workflow?"
-					options={TRIGGER_EVENTS[c.category]}
-					onChange={(event) => setC({ ...c, event })}
-				/>
-			</Field>
+
+			{needsStage && (
+				<Field label="Which stage?">
+					{stagesLoading ? (
+						<div className="h-9 rounded-lg bg-[#F1F5F9] animate-pulse" />
+					) : (
+						<SelectInput
+							value={c.stage_id ?? ""}
+							placeholder="Pick a stage"
+							options={stages.map((st) => ({ value: st.id, label: st.name }))}
+							onChange={(id) =>
+								setC({
+									...c,
+									stage_id: id,
+									stage_name: stages.find((st) => st.id === id)?.name ?? "",
+								})
+							}
+						/>
+					)}
+					<span className="text-[11px] text-[#64748B]">
+						A delay after this means &ldquo;still in this stage after that
+						long&rdquo;. If the deal moves on first, the email is skipped.
+					</span>
+				</Field>
+			)}
+
+			{(c.event === "deal.won" || c.event === "deal.lost") && (
+				<p className="rounded-md bg-[#F8FAFC] px-3 py-2 text-[11px] text-[#64748B]">
+					{c.event === "deal.won"
+						? wonStages.length
+							? `Counts as won: ${wonStages.join(", ")}.`
+							: "None of your stages is marked as won yet. Set one in Pipelines."
+						: lostStages.length
+							? `Counts as lost: ${lostStages.join(", ")}.`
+							: "None of your stages is marked as lost yet. Set one in Pipelines."}
+				</p>
+			)}
+
+			{c.event && (
+				<Field label="Only for deals worth at least (optional)">
+					<TextInput
+						type="number"
+						min={0}
+						inputMode="decimal"
+						placeholder="Any value"
+						value={c.min_deal_value ?? ""}
+						onChange={(e) => {
+							const v = e.target.value;
+							setC({
+								...c,
+								min_deal_value: v === "" ? null : Math.max(0, Number(v)),
+							});
+						}}
+					/>
+				</Field>
+			)}
+
+			{ready && (
+				<p className="rounded-lg border border-[#B6D9FB] bg-[#F0F7FF] px-3 py-2.5 text-xs text-[#0F3D6E]">
+					<span className="font-semibold">Runs when: </span>
+					{triggerLabel(c).replace(/^Deal/, "a deal")}
+					{c.min_deal_value
+						? `, worth ${c.min_deal_value.toLocaleString()} or more`
+						: ""}
+					.
+				</p>
+			)}
 		</PanelShell>
 	);
 }
 
 export function DelayPanel({
 	initial,
+	trigger,
 	onSave,
 	onDelete,
 }: {
 	initial: DelayConfig;
+	// Words the hint after what starts the automation
+	trigger: TriggerConfig;
 	onSave: (config: DelayConfig) => void;
 	onDelete: () => void;
 }) {
@@ -153,15 +284,15 @@ export function DelayPanel({
 				<SelectInput
 					value={c.wait_for}
 					options={[
-						{ value: "time_delay", label: "Time delay" },
-						{ value: "specific_date", label: "A specific date" },
+						{ value: "immediately", label: "Nothing, send immediately" },
+						{ value: "time_delay", label: "Wait a set time" },
 					]}
 					onChange={(v) =>
 						setC({ ...c, wait_for: v as DelayConfig["wait_for"] })
 					}
 				/>
 			</Field>
-			{c.wait_for === "time_delay" ? (
+			{c.wait_for === "immediately" ? null : c.wait_for === "time_delay" ? (
 				<div className="flex gap-5">
 					<Field label="Of" className="w-16 shrink-0">
 						<TextInput
@@ -190,23 +321,27 @@ export function DelayPanel({
 					/>
 				</Field>
 			)}
+			<p className="rounded-md bg-[#F0F7FF] px-3 py-2 text-xs text-[#0F3D6E]">
+				{delayHint(trigger, c)}
+			</p>
 		</PanelShell>
 	);
 }
 
 export function EmailPanel({
 	initial,
+	trigger,
 	onSave,
 	onDelete,
-	onCreateContent,
 }: {
 	initial: EmailStepConfig;
-	onSave: (config: EmailStepConfig) => void;
+	// Words the recipient choice after what starts the automation
+	trigger: TriggerConfig;
+	onSave: (config: EmailStepConfig, quiet?: boolean) => void;
 	onDelete: () => void;
-	// Saves the panel's current values, then opens the email design flow
-	onCreateContent: (config: EmailStepConfig) => void;
 }) {
 	const [c, setC] = useState(initial);
+	const [picking, setPicking] = useState(false);
 	return (
 		<PanelShell
 			type="email"
@@ -220,37 +355,138 @@ export function EmailPanel({
 					onChange={(e) => setC({ ...c, title: e.target.value })}
 				/>
 			</Field>
-			<Field label="Enter sender name">
-				<TextInput
-					value={c.sender_name}
-					onChange={(e) => setC({ ...c, sender_name: e.target.value })}
+
+			<Field label="Email template">
+				{c.template_id ? (
+					<ChosenTemplate
+						id={c.template_id}
+						name={c.template_name}
+						onChange={() => setPicking(true)}
+					/>
+				) : (
+					<button
+						type="button"
+						onClick={() => setPicking(true)}
+						className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-[#B6C2CF] bg-[#F8FAFC] px-4 py-6 text-center hover:border-[#0091FE] hover:bg-[#F0F7FF] cursor-pointer"
+					>
+						<span className="rounded-full bg-white p-2 shadow-xs">
+							<Mail size={18} color="#0091FE" />
+						</span>
+						<span className="text-sm font-medium text-[#0F172A]">
+							Choose a template
+						</span>
+						<span className="text-xs text-[#64748B]">
+							Pick one of your saved templates and preview it first
+						</span>
+					</button>
+				)}
+			</Field>
+
+			<Field label="Who gets this email?">
+				<SelectInput
+					value={c.recipient}
+					onChange={(v) => setC({ ...c, recipient: v as EmailRecipient })}
+					options={recipientOptions(trigger)}
 				/>
+				<span className="text-[11px] text-[#64748B]">
+					{recipientHint(trigger, c.recipient)}
+				</span>
 			</Field>
-			<Field label="Sender’s email address">
-				<TextInput
-					type="email"
-					value={c.sender_email}
-					placeholder="you@company.com"
-					onChange={(e) => setC({ ...c, sender_email: e.target.value })}
+
+			{picking && (
+				<EmailTemplatePicker
+					open
+					onOpenChange={setPicking}
+					selectedId={c.template_id}
+					onUse={(t) => {
+						const next = {
+							...c,
+							template_id: t._id,
+							template_name: t.name,
+							// Name the step after the template until it's renamed
+							title:
+								!c.title ||
+								c.title === "Send Email" ||
+								c.title === c.template_name
+									? t.name
+									: c.title,
+						};
+						setC(next);
+						onSave(next, true);
+						setPicking(false);
+					}}
 				/>
-			</Field>
-			<Field label="Email Preview text (optional)">
-				<TextArea
-					value={c.preview_text}
-					onChange={(e) => setC({ ...c, preview_text: e.target.value })}
-				/>
-			</Field>
-			<Field label="Email design">
-				<TextInput readOnly value={c.template_name} />
-			</Field>
-			<button
-				type="button"
-				onClick={() => onCreateContent(c)}
-				className="h-8.5 rounded-full bg-[#0091FE] text-xs font-semibold text-white hover:bg-[#0082E6] cursor-pointer"
-			>
-				Create email content
-			</button>
+			)}
 		</PanelShell>
+	);
+}
+
+// The selected template in the email panel: a preview, its subject and
+// buttons to preview it in full or swap it
+function ChosenTemplate({
+	id,
+	name,
+	onChange,
+}: {
+	id: string;
+	name: string;
+	onChange: () => void;
+}) {
+	const { data } = useEmailTemplate(id);
+	const { data: me } = useUserProfile();
+	const sendTest = useTestEmailTemplate();
+	return (
+		<div className="flex flex-col overflow-hidden rounded-lg border border-[#D9E1E8] bg-white">
+			<div className="h-44 border-b border-[#E2E8F0]">
+				<SavedThumbnail id={id} />
+			</div>
+			<div className="flex flex-col gap-0.5 px-3 py-2.5">
+				<span className="truncate text-sm font-medium text-[#0F172A]">
+					{data?.name ?? name}
+				</span>
+				<span className="truncate text-xs text-[#475569]">
+					Subject: {data?.subject || "—"}
+				</span>
+			</div>
+			<div className="flex gap-2 border-t border-[#E2E8F0] px-3 py-2.5">
+				<button
+					type="button"
+					onClick={onChange}
+					className="flex-1 flex items-center justify-center gap-1.5 h-8 rounded-full border border-[#D9E1E8] text-xs text-[#334155] hover:bg-gray-50 cursor-pointer"
+				>
+					<Eye size={14} />
+					Preview or change
+				</button>
+				<Link
+					href={`/bulk-email/templates/${id}`}
+					target="_blank"
+					className="flex items-center justify-center gap-1.5 h-8 rounded-full border border-[#D9E1E8] px-3 text-xs text-[#334155] hover:bg-gray-50"
+				>
+					<ExternalLink size={14} />
+					Edit
+				</Link>
+			</div>
+			<div className="flex flex-col gap-1 border-t border-[#E2E8F0] px-3 py-2.5">
+				<button
+					type="button"
+					onClick={() => sendTest.mutate(id)}
+					disabled={sendTest.isPending}
+					className="flex items-center justify-center gap-1.5 h-8 rounded-full bg-[#E6F2FF] text-xs font-medium text-[#0091FE] hover:bg-[#D5E9FF] disabled:opacity-60 disabled:cursor-wait cursor-pointer"
+				>
+					{sendTest.isPending ? (
+						<LoaderCircle size={14} className="animate-spin" />
+					) : (
+						<Send size={14} />
+					)}
+					{sendTest.isPending ? "Sending…" : "Send me a test"}
+				</button>
+				<span className="text-center text-[11px] text-[#64748B] truncate">
+					{sendTest.isSuccess
+						? `Sent to ${me?.email ?? "your inbox"}. Check your inbox.`
+						: `Goes to ${me?.email ?? "you"}, with sample data in merge tags`}
+				</span>
+			</div>
+		</div>
 	);
 }
 

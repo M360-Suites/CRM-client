@@ -1,22 +1,33 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { PanelRightClose, PanelRightOpen } from "lucide-react";
-import { toast } from "sonner";
-import { useAutomationStore } from "@/stores/automation/automation_store";
-import { useBulkEmailStore } from "@/stores/bulk_email/bulk_email_store";
 import {
-	LIBRARY_TEMPLATES,
-	TEMPLATE_CATEGORIES,
-} from "@/components/bulk_email/data";
+	CircleAlert,
+	CloudCheck,
+	LoaderCircle,
+	PanelRightClose,
+	PanelRightOpen,
+} from "lucide-react";
+import { toast } from "sonner";
+import {
+	useCreateEmailTrigger,
+	useEmailTrigger,
+	useUpdateEmailTrigger,
+} from "@/hooks/automations/email_triggers";
 import ConfirmationModal from "@/components/bulk_email/confirmation_modal";
-import { Automation, EmailStepConfig, WorkflowStep } from "@/types/automation";
-import { createStep } from "../data";
-import TemplatePicker from "../template_picker";
+import {
+	Automation,
+	EmailTrigger,
+	EmailTriggerInput,
+	WorkflowStep,
+} from "@/types/automation";
+import { canSave, checks, fromTrigger, toInput } from "../api";
+import { createAutomation, createStep } from "../data";
 import { findStep, insertStep, removeStep, updateStep } from "../workflow";
 import BuilderHeader, { UndoRedo, headerCta } from "./builder_header";
+import { BUILDER_TOAST } from "./fields";
 import {
 	ActionPanel,
 	DelayPanel,
@@ -28,22 +39,24 @@ import PublishModal from "./publish_modal";
 import { useHistory } from "./use_history";
 import WorkflowCanvas from "./workflow_canvas";
 
-const EMAIL_CATEGORIES = [
-	...TEMPLATE_CATEGORIES,
-	{
-		value: "saved",
-		label: "My templates",
-		heading: "My templates",
-		description: "Templates your team saved from Bulk Email.",
-	},
-];
+const STATUS_LABEL = { draft: "Draft", active: "Active", paused: "Paused" };
 
 function Builder({ initial }: { initial: Automation }) {
 	const router = useRouter();
-	const { saveAutomation } = useAutomationStore();
-	const savedTemplates = useBulkEmailStore((s) => s.templates);
 	const { state: automation, set, undo, redo, canUndo, canRedo } =
 		useHistory(initial);
+	const createTrigger = useCreateEmailTrigger();
+	const updateTrigger = useUpdateEmailTrigger();
+	// The trigger's id once it exists in the API ("new" until the first save)
+	const savedId = useRef<string | null>(initial._id === "new" ? null : initial._id);
+	// What the API last stored, to know when there are unsaved changes
+	const [savedKey, setSavedKey] = useState(() =>
+		initial._id === "new" ? "" : JSON.stringify(toInput(initial)),
+	);
+	const [saving, setSaving] = useState(false);
+	const [saveError, setSaveError] = useState("");
+	// Saves run one after another, so a quick second edit can't create twice
+	const queue = useRef<Promise<unknown>>(Promise.resolve());
 	const [selected, setSelected] = useState<string | null>("trigger");
 	// The setup panel can be folded away to give the canvas more room;
 	// picking a step opens it again
@@ -53,26 +66,91 @@ function Builder({ initial }: { initial: Automation }) {
 		if (id) setPanelOpen(true);
 	};
 	const [publishing, setPublishing] = useState(false);
+	const [turningOn, setTurningOn] = useState(false);
 	const [published, setPublished] = useState(false);
-	// Email step waiting for a design, with the panel values to keep
-	const [pickingFor, setPickingFor] = useState<{
-		id: string;
-		config: EmailStepConfig;
-	} | null>(null);
 
-	// TODO: persist through the automation endpoint once it exists
+	// Create the trigger (paused) the first time, update it after that
+	const persist = (a: Automation, extra: EmailTriggerInput = {}) => {
+		const input = toInput(a);
+		const run = async (): Promise<EmailTrigger> => {
+			setSaving(true);
+			try {
+				const saved = savedId.current
+					? await updateTrigger.mutateAsync({ id: savedId.current, ...input, ...extra })
+					: await createTrigger.mutateAsync({ is_active: false, ...input, ...extra });
+				if (!savedId.current) {
+					savedId.current = saved._id;
+					// Point the address at the saved automation without reloading
+					window.history.replaceState(null, "", `/automations/${saved._id}`);
+				}
+				setSavedKey(JSON.stringify(input));
+				setSaveError("");
+				return saved;
+			} catch (e) {
+				setSaveError(e instanceof Error ? e.message : "Couldn't save");
+				throw e;
+			} finally {
+				setSaving(false);
+			}
+		};
+		const next = queue.current.then(run, run);
+		queue.current = next.catch(() => undefined);
+		return next;
+	};
+
+	// Autosave shortly after each change, once the API has what it needs
+	const ready = canSave(automation);
+	const key = ready ? JSON.stringify(toInput(automation)) : "";
 	useEffect(() => {
-		saveAutomation({ ...automation, updated_at: new Date().toISOString() });
-	}, [automation, saveAutomation]);
+		if (!ready || key === savedKey) return;
+		const t = setTimeout(() => {
+			persist(automation).catch(() => undefined);
+		}, 800);
+		return () => clearTimeout(t);
+		// persist only reads refs and the latest automation
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [ready, key, savedKey]);
+
+	const missing = checks(automation).find((c) => !c.ok);
+	const saveStatus = saving ? (
+		<span className="flex items-center gap-1.5">
+			<LoaderCircle size={13} className="animate-spin" />
+			Saving…
+		</span>
+	) : saveError ? (
+		<span className="flex items-center gap-1.5" title={saveError}>
+			<CircleAlert size={13} />
+			Not saved: {saveError}
+		</span>
+	) : !ready ? (
+		<span className="flex items-center gap-1.5" title={missing?.label}>
+			<CircleAlert size={13} />
+			Not saved yet: {missing?.label.toLowerCase()}
+		</span>
+	) : key === savedKey ? (
+		<span className="flex items-center gap-1.5">
+			<CloudCheck size={13} />
+			Saved
+		</span>
+	) : (
+		<span className="flex items-center gap-1.5">
+			<LoaderCircle size={13} className="animate-spin" />
+			Saving…
+		</span>
+	);
 
 	const setSteps = (fn: (steps: WorkflowStep[]) => WorkflowStep[]) =>
 		set((a) => ({ ...a, steps: fn(a.steps) }));
 
-	const saveConfig = <T extends WorkflowStep>(id: string, config: T["config"]) => {
+	const saveConfig = <T extends WorkflowStep>(
+		id: string,
+		config: T["config"],
+		quiet = false,
+	) => {
 		setSteps((steps) =>
 			updateStep(steps, id, (s) => ({ ...s, config }) as WorkflowStep),
 		);
-		toast.success("Step saved");
+		if (!quiet) toast.success("Step saved", BUILDER_TOAST);
 	};
 
 	const deleteStep = (id: string) => {
@@ -84,11 +162,6 @@ function Builder({ initial }: { initial: Automation }) {
 		? findStep(automation.steps, selected)
 		: undefined;
 
-	const emailItems = [
-		...LIBRARY_TEMPLATES.map((t) => ({ ...t, id: t._id })),
-		...savedTemplates.map((t) => ({ ...t, id: t._id, category: "saved" })),
-	];
-
 	const panel = (() => {
 		if (selected === "trigger")
 			return (
@@ -97,7 +170,7 @@ function Builder({ initial }: { initial: Automation }) {
 					initial={automation.trigger}
 					onSave={(trigger) => {
 						set((a) => ({ ...a, trigger }));
-						toast.success("Trigger saved");
+						toast.success("Trigger saved", BUILDER_TOAST);
 					}}
 				/>
 			);
@@ -110,6 +183,7 @@ function Builder({ initial }: { initial: Automation }) {
 						key={step.id}
 						onDelete={onDelete}
 						initial={step.config}
+						trigger={automation.trigger}
 						onSave={(c) => saveConfig(step.id, c)}
 					/>
 				);
@@ -119,8 +193,8 @@ function Builder({ initial }: { initial: Automation }) {
 						key={step.id}
 						onDelete={onDelete}
 						initial={step.config}
-						onSave={(c) => saveConfig(step.id, c)}
-						onCreateContent={(config) => setPickingFor({ id: step.id, config })}
+						trigger={automation.trigger}
+						onSave={(c, quiet) => saveConfig(step.id, c, quiet)}
 					/>
 				);
 			case "split":
@@ -144,18 +218,8 @@ function Builder({ initial }: { initial: Automation }) {
 		}
 	})();
 
-	const startPublish = () => {
-		if (!automation.trigger.event) {
-			setSelected("trigger");
-			toast.error("Choose what will trigger the workflow first");
-			return;
-		}
-		if (automation.steps.length === 0) {
-			toast.error("Add at least one step to the workflow");
-			return;
-		}
-		setPublishing(true);
-	};
+	// The modal lists anything still missing, so it always opens
+	const startPublish = () => setPublishing(true);
 
 	return (
 		<div className="min-h-screen flex flex-col">
@@ -164,10 +228,12 @@ function Builder({ initial }: { initial: Automation }) {
 				title={automation.name}
 				onTitleChange={(name) => set((a) => ({ ...a, name }))}
 				center={
-					<div className="flex items-center gap-1 max-lg:hidden">
-						<span className="text-sm font-semibold text-white">Status:</span>
-						<span className="rounded-md bg-white px-3 py-1 text-xs capitalize text-[#0091FE]">
-							{automation.status}
+					<div className="flex items-center gap-3 max-lg:hidden min-w-0">
+						<span className="rounded-md bg-white px-3 py-1 text-xs text-[#0091FE]">
+							{STATUS_LABEL[automation.status]}
+						</span>
+						<span className="truncate max-w-80 text-xs text-white/90">
+							{saveStatus}
 						</span>
 					</div>
 				}
@@ -237,63 +303,35 @@ function Builder({ initial }: { initial: Automation }) {
 				)}
 			</div>
 
-			<TemplatePicker
-				open={pickingFor !== null}
-				onOpenChange={(o) => !o && setPickingFor(null)}
-				title="Select email template for your workflow"
-				variant="pills"
-				categories={EMAIL_CATEGORIES}
-				items={emailItems}
-				onUse={(templateId) => {
-					const template = emailItems.find((t) => t.id === templateId);
-					if (!pickingFor || !template) return;
-					const next = {
-						...automation,
-						steps: updateStep(automation.steps, pickingFor.id, (s) => ({
-							...s,
-							config: {
-								...pickingFor.config,
-								template_id: template.id,
-								template_name: template.name,
-								content: structuredClone(template.content),
-							},
-						}) as WorkflowStep),
-					};
-					set(next);
-					saveAutomation(next);
-					router.push(`/automations/${automation._id}/email/${pickingFor.id}`);
-				}}
-			/>
-
 			{publishing && (
 				<PublishModal
 					open
 					onOpenChange={setPublishing}
-					audience={automation.audience}
-					sendAt={automation.send_at}
-					onPublish={(audience, send_at) => {
-						// TODO: publish through the automation endpoint once it exists
-						set((a) => ({
-							...a,
-							audience,
-							send_at,
-							status: send_at ? "scheduled" : "published",
-							active: true,
-						}));
-						setPublishing(false);
-						setPublished(true);
+					automation={automation}
+					publishing={turningOn}
+					onPublish={async () => {
+						setTurningOn(true);
+						try {
+							await persist(automation, { is_active: true });
+							set((a) => ({ ...a, status: "active", active: true }));
+							setPublishing(false);
+							setPublished(true);
+						} catch (e) {
+							toast.error(
+								e instanceof Error ? e.message : "Couldn't turn it on",
+								BUILDER_TOAST,
+							);
+						} finally {
+							setTurningOn(false);
+						}
 					}}
 				/>
 			)}
 
 			<ConfirmationModal
 				open={published}
-				title={automation.send_at ? "Automation scheduled" : "Automation published"}
-				description={
-					automation.send_at
-						? "Your workflow is scheduled"
-						: "Your workflow is published"
-				}
+				title="Automation is on"
+				description="It will send for every deal that matches from now on. You can pause it any time from the Automations list."
 				actionLabel="Done"
 				onAction={() => router.push("/automations")}
 			/>
@@ -301,12 +339,43 @@ function Builder({ initial }: { initial: Automation }) {
 	);
 }
 
-export default function WorkflowBuilder({ id }: { id: string }) {
-	const automation = useAutomationStore((s) =>
-		s.automations.find((a) => a._id === id),
-	);
+// /automations/new starts an unsaved automation (optionally sending a chosen
+// template); anything else loads the saved trigger from the API
+export default function WorkflowBuilder({
+	id,
+	template,
+}: {
+	id: string;
+	template?: { id: string; name: string };
+}) {
+	const isNew = id === "new";
+	const { data, isLoading, isError } = useEmailTrigger(isNew ? undefined : id);
+	const [fresh] = useState(() => {
+		if (!isNew) return null;
+		const automation = createAutomation(template && { name: template.name });
+		const email = automation.steps[0];
+		if (template && email?.type === "email")
+			email.config = {
+				...email.config,
+				title: template.name,
+				template_id: template.id,
+				template_name: template.name,
+			};
+		return automation;
+	});
 
-	if (!automation) {
+	if (fresh) return <Builder key="new" initial={fresh} />;
+
+	if (isLoading) {
+		return (
+			<div className="flex flex-col items-center gap-3 py-32 text-sm text-[#64748B]">
+				<LoaderCircle size={22} className="animate-spin text-[#0091FE]" />
+				Loading automation…
+			</div>
+		);
+	}
+
+	if (isError || !data) {
 		return (
 			<div className="flex flex-col items-center gap-4 py-24">
 				<span className="text-base text-foreground">
@@ -320,5 +389,5 @@ export default function WorkflowBuilder({ id }: { id: string }) {
 	}
 
 	// Keyed so switching automations resets the builder state
-	return <Builder key={id} initial={automation} />;
+	return <Builder key={id} initial={fromTrigger(data)} />;
 }

@@ -1,35 +1,43 @@
-import { EmailContent } from "./bulk_email";
+export type AutomationStatus = "draft" | "active" | "paused";
 
-export type AutomationStatus = "draft" | "scheduled" | "published";
-
-export type TriggerCategory = "pipeline" | "bulk_email";
+// The deal events an automation can start from (matches /email-triggers)
+export type TriggerEvent =
+	| "deal.stage_entered"
+	| "deal.created"
+	| "deal.won"
+	| "deal.lost";
 
 export interface TriggerConfig {
-	title: string;
-	category: TriggerCategory;
-	group: string;
-	event: string;
+	event: TriggerEvent | "";
+	// Only for deal.stage_entered; the name is kept for labels
+	stage_id: string | null;
+	stage_name: string;
+	// Only fire for deals worth at least this much (null = any value)
+	min_deal_value: number | null;
 }
 
 export type DelayUnit = "minutes" | "hours" | "days" | "weeks";
 
 export interface DelayConfig {
 	title: string;
-	wait_for: "time_delay" | "specific_date";
+	// immediately = no wait: the next step runs the moment the trigger fires
+	wait_for: "immediately" | "time_delay" | "specific_date";
 	amount: number;
 	unit: DelayUnit;
 	date: string;
 }
 
+// Who an automated email goes to: the deal's contact, or the deal owner as an
+// internal reminder (matches the email-triggers API)
+export type EmailRecipient = "contact" | "deal_owner";
+
+// An email step sends one of the team's saved templates (Bulk Email ->
+// Templates); subject, preview text and design all come from the template
 export interface EmailStepConfig {
 	title: string;
-	sender_name: string;
-	sender_email: string;
-	preview_text: string;
 	template_id: string | null;
 	template_name: string;
-	ab_test: boolean;
-	content: EmailContent;
+	recipient: EmailRecipient;
 }
 
 export type SplitCategory = "email" | "subscriber" | "purchase";
@@ -58,6 +66,8 @@ export type WorkflowStep =
 
 export type StepType = WorkflowStep["type"];
 
+// draft: never turned on; active: is_active; paused: turned off after it
+// has sent (the API only has is_active, so "has sent" tells the two apart)
 export interface Automation {
 	_id: string;
 	name: string;
@@ -65,16 +75,43 @@ export interface Automation {
 	active: boolean;
 	trigger: TriggerConfig;
 	steps: WorkflowStep[];
-	audience: string;
-	send_at: string | null;
-	stats: { clicks: number; sent: number; opens: number };
+	sent_count: number;
+	last_fired_at: string | null;
 	updated_at: string;
 }
 
-export interface WorkflowTemplate {
+// ---- API: /email-triggers ----
+
+export interface EmailTriggerRef {
+	id: string;
+	name?: string | null;
+}
+
+export interface EmailTrigger {
 	_id: string;
 	name: string;
-	description: string;
-	category: string;
-	build: () => Pick<Automation, "name" | "trigger" | "steps">;
+	event: TriggerEvent;
+	pipeline?: EmailTriggerRef | null;
+	stage?: EmailTriggerRef | null;
+	template?: EmailTriggerRef | null;
+	recipient: EmailRecipient;
+	delay_minutes: number;
+	min_deal_value: number | null;
+	is_active: boolean;
+	sent_count?: number;
+	last_fired_at?: string | null;
+	created_at?: string;
+	updated_at?: string;
 }
+
+export interface EmailTriggerInput {
+	name?: string;
+	event?: TriggerEvent;
+	stage_id?: string | null;
+	template_id?: string;
+	recipient?: EmailRecipient;
+	delay_minutes?: number;
+	min_deal_value?: number | null;
+	is_active?: boolean;
+}
+

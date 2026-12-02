@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarClock, LoaderCircle, Mail } from "lucide-react";
+import { LoaderCircle, Mail } from "lucide-react";
 import { toast } from "sonner";
 import { useUserStore } from "@/stores/user/user_store";
 import { BroadcastAudience } from "@/types/bulk_email";
 import { audienceSummary } from "../data";
 import { Toggle } from "../email_editor/controls";
+import SchedulePicker from "./schedule_picker";
 import RecipientsCard from "./recipients_card";
 
 export interface BroadcastDraft {
@@ -140,17 +141,7 @@ export default function PreviewPanel({
 					onChange={onScheduleChange}
 				/>
 				{schedule && (
-					<label className="flex items-center gap-2 rounded-[4px] border border-[#E2E8F0] px-3 h-8.5 focus-within:border-[#0091FE]">
-						<CalendarClock size={14} color="#64748B" />
-						<input
-							type="datetime-local"
-							aria-label="Send at"
-							value={scheduledAt}
-							min={toLocalInput(new Date())}
-							onChange={(e) => onScheduledAtChange(e.target.value)}
-							className="flex-1 text-xs text-[#0F172A] outline-none bg-transparent"
-						/>
-					</label>
+					<SchedulePicker value={scheduledAt} onChange={onScheduledAtChange} />
 				)}
 			</div>
 

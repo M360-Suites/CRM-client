@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Search } from "lucide-react";
+import { AtSign, Flame, Search, Snowflake, Sun, Users, X } from "lucide-react";
 import {
 	Dialog,
 	DialogContent,
@@ -12,16 +12,26 @@ import { useGetAllContacts } from "@/hooks/contact/get_all_contacts";
 import { useDebounced } from "@/hooks/bulk_email/use_debounced";
 import { BroadcastAudience, ContactTemperature } from "@/types/bulk_email";
 import { Contact } from "@/types/contact";
-import { TEMPERATURE_STYLES, isAllContacts } from "../data";
+import {
+	EXTERNAL_EMAILS_ENABLED,
+	TEMPERATURE_STYLES,
+	isAllContacts,
+	parseEmails,
+} from "../data";
 import { Bone } from "../skeletons";
 
 const PAGE = 50;
+const MAX_EMAILS = 500;
 
-const FILTERS: { label: string; value: ContactTemperature | "all" }[] = [
-	{ label: "All", value: "all" },
-	{ label: "Hot", value: "hot" },
-	{ label: "Warm", value: "warm" },
-	{ label: "Cold", value: "cold" },
+const FILTERS: {
+	label: string;
+	value: ContactTemperature | "all";
+	icon: React.ElementType;
+}[] = [
+	{ label: "All contacts", value: "all", icon: Users },
+	{ label: "Hot", value: "hot", icon: Flame },
+	{ label: "Warm", value: "warm", icon: Sun },
+	{ label: "Cold", value: "cold", icon: Snowflake },
 ];
 
 const fullName = (c: Contact) =>
@@ -51,6 +61,10 @@ function AddContactsWindow({ audience, onDone, onClose }: Props) {
 	const [filter, setFilter] = useState<ContactTemperature | "all">("all");
 	const [search, setSearch] = useState("");
 	const [shown, setShown] = useState(PAGE);
+	const [view, setView] = useState<"contacts" | "emails">("contacts");
+	const [emails, setEmails] = useState<string[]>(
+		EXTERNAL_EMAILS_ENABLED ? (audience.emails ?? []) : [],
+	);
 	const term = useDebounced(search.trim().toLowerCase(), 200);
 
 	const emailable = useMemo(() => (contacts ?? []).filter(canEmail), [contacts]);
@@ -88,7 +102,7 @@ function AddContactsWindow({ audience, onDone, onClose }: Props) {
 		? shownEmailable.length > 0 && shownEmailable.every(isChecked)
 		: all;
 	const selectedCount = all ? emailable.length : validIds.length;
-	const canFinish = all || selectedCount > 0;
+	const canFinish = all || selectedCount > 0 || emails.length > 0;
 
 	// Ticking everyone one by one is the same as "all contacts"
 	const commit = (next: Set<string>) => {
@@ -132,33 +146,274 @@ function AddContactsWindow({ audience, onDone, onClose }: Props) {
 		commit(next);
 	};
 
+	// Clicking a group in the sidebar picks exactly that group: "All contacts"
+	// selects everyone, a temperature selects only its contacts (and clears
+	// the rest). Ticking boxes afterwards still fine-tunes the pick.
+	const selectGroup = (value: ContactTemperature | "all") => {
+		setFilter(value);
+		setSearch("");
+		setShown(PAGE);
+		setView("contacts");
+		if (value === "all") {
+			setAll(true);
+			setIds(new Set());
+			return;
+		}
+		setAll(false);
+		setIds(new Set(emailable.filter((c) => temperatureOf(c) === value).map((c) => c._id)));
+	};
+
 	const done = () => {
 		if (!canFinish) return;
-		onDone(all ? { all: true } : { contact_ids: validIds });
+		const base: BroadcastAudience = all ? { all: true } : { contact_ids: validIds };
+		onDone(EXTERNAL_EMAILS_ENABLED && emails.length ? { ...base, emails } : base);
 	};
+
+	const counts = useMemo(() => {
+		const c: Record<string, number> = { all: (contacts ?? []).length };
+		for (const x of contacts ?? []) {
+			const t = temperatureOf(x);
+			if (t) c[t] = (c[t] ?? 0) + 1;
+		}
+		return c;
+	}, [contacts]);
+
+	const filterLabel = FILTERS.find((f) => f.value === filter)?.label;
+	const showing = narrowed
+		? ` · showing ${matches.length} ${term ? "matching" : filterLabel}`
+		: "";
+	const summary = [
+		all
+			? `All ${emailable.length} contacts${showing}`
+			: selectedCount
+				? `${selectedCount} ${selectedCount === 1 ? "contact" : "contacts"}`
+				: null,
+		emails.length ? `${emails.length} other ${emails.length === 1 ? "email" : "emails"}` : null,
+	]
+		.filter(Boolean)
+		.join(" + ");
 
 	return (
 		<Dialog open onOpenChange={(o) => !o && onClose()}>
 			<DialogContent
 				showCloseButton={false}
-				className="sm:max-w-[1360px] w-[calc(100vw-2rem)] h-[88vh] p-0 gap-0 flex flex-col overflow-hidden rounded-xl"
+				className="sm:max-w-[1100px] w-[calc(100%-2rem)] h-[min(760px,calc(100vh-4rem))] p-0 gap-0 flex flex-col overflow-hidden rounded-none ring-0"
 			>
-				<div className="flex items-center justify-between gap-4 border-b border-[#E2E8F0] px-6 py-4 md:px-12">
+				<div className="flex items-center justify-between border-b border-[#E2E8F0] px-6 py-4">
 					<div className="flex flex-col">
-						<DialogTitle className="text-2xl font-medium text-[#0F172A]">
-							Add Contacts
+						<DialogTitle className="text-lg font-semibold text-[#0F172A]">
+							Add recipients
 						</DialogTitle>
 						<DialogDescription className="text-xs text-[#64748B]">
-							{all
-								? "Sending to all contacts"
-								: `${selectedCount} ${selectedCount === 1 ? "contact" : "contacts"} selected`}
+							{EXTERNAL_EMAILS_ENABLED
+								? "Pick contacts from your CRM, or paste email addresses of people who aren't in it yet."
+								: "Pick who should get this email from your contacts."}
 						</DialogDescription>
 					</div>
-					<div className="flex items-center gap-3">
+					<button
+						type="button"
+						aria-label="Close"
+						onClick={onClose}
+						className="p-1 rounded hover:bg-gray-100 cursor-pointer"
+					>
+						<X size={20} color="#0F172A" />
+					</button>
+				</div>
+
+				<div className="flex max-md:flex-col flex-1 min-h-0 gap-6 pl-6 pr-1.5 pt-5">
+					<div className="md:w-60 shrink-0 flex flex-col gap-5">
+						<div className="flex items-center gap-2 rounded-full border border-[#D9E1E8] bg-[#F2F7FB] px-4 py-2">
+							<Search size={16} color="#3A2418" />
+							<input
+								value={search}
+								onChange={(e) => {
+									setSearch(e.target.value);
+									setShown(PAGE);
+									setView("contacts");
+								}}
+								placeholder="Search contacts"
+								className="flex-1 min-w-0 bg-transparent text-sm outline-none placeholder:text-[#64748B]"
+							/>
+						</div>
+						<div className="flex flex-col gap-2 max-md:flex-row max-md:flex-wrap">
+							<span className="px-3 text-[11px] font-medium uppercase tracking-wider text-[#94A3B8] max-md:hidden">
+								Contacts
+							</span>
+							{FILTERS.map((f) => (
+								<button
+									key={f.value}
+									type="button"
+									onClick={() => selectGroup(f.value)}
+									className={`flex items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm cursor-pointer ${
+										view === "contacts" && filter === f.value
+											? "bg-[#E6F2FF] text-[#0076D6]"
+											: "text-[#334155] hover:bg-gray-50"
+									}`}
+								>
+									<f.icon size={16} className="shrink-0" />
+									<span className="flex-1 truncate">{f.label}</span>
+									<span className="text-xs text-[#94A3B8]">{counts[f.value] ?? 0}</span>
+								</button>
+							))}
+							<span className="mt-3 px-3 text-[11px] font-medium uppercase tracking-wider text-[#94A3B8] max-md:hidden">
+								Not in your CRM
+							</span>
+							{EXTERNAL_EMAILS_ENABLED ? (
+								<button
+									type="button"
+									onClick={() => setView("emails")}
+									className={`flex items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm cursor-pointer ${
+										view === "emails"
+											? "bg-[#E6F2FF] text-[#0076D6]"
+											: "text-[#334155] hover:bg-gray-50"
+									}`}
+								>
+									<AtSign size={16} className="shrink-0" />
+									<span className="flex-1 truncate">Other emails</span>
+									<span className="text-xs text-[#94A3B8]">{emails.length}</span>
+								</button>
+							) : (
+								<span
+									title="Sending to people outside your CRM is coming soon"
+									className="flex items-center gap-2.5 rounded-md px-3 py-2 text-sm text-[#94A3B8] cursor-not-allowed"
+								>
+									<AtSign size={16} className="shrink-0" />
+									<span className="flex-1 truncate">Other emails</span>
+									<span className="rounded-full bg-[#F1F5F9] px-2 py-0.5 text-[10px] font-medium text-[#64748B]">
+										Soon
+									</span>
+								</span>
+							)}
+						</div>
+					</div>
+
+					<div className="flex-1 min-w-0 min-h-0 overflow-y-auto pb-6 pr-4">
+						{EXTERNAL_EMAILS_ENABLED && view === "emails" ? (
+							<PastedEmails emails={emails} setEmails={setEmails} contacts={contacts} />
+						) : (
+							<>
+								<label className="sticky top-0 z-10 flex items-center gap-3 border-b border-[#E2E8F0] bg-white px-4 py-2.5 text-xs text-[#334155] cursor-pointer">
+									<input
+										type="checkbox"
+										checked={selectAllChecked}
+										onChange={toggleSelectAll}
+										disabled={!contacts?.length}
+										className="h-4 w-4 accent-[#0091FE] cursor-pointer"
+									/>
+									{narrowed ? "Select all shown" : "Select all contacts"}
+									{!narrowed && all && (
+										<span className="text-[#64748B]">
+											· includes contacts added later
+										</span>
+									)}
+								</label>
+								{isLoading ? (
+									<div className="flex flex-col">
+										{Array.from({ length: 8 }, (_, i) => (
+											<div
+												key={i}
+												className="grid grid-cols-[32px_1.2fr_1fr_1.4fr_72px] items-center gap-4 border-b border-[#F1F5F9] px-4 py-3.5 max-md:grid-cols-[32px_1fr_72px]"
+											>
+												<Bone className="h-4 w-4 rounded-sm" />
+												<Bone className="h-3.5 w-3/4" />
+												<Bone className="h-3.5 w-1/2 max-md:hidden" />
+												<Bone className="h-3.5 w-2/3 max-md:hidden" />
+												<Bone className="h-6 w-14 rounded-full" />
+											</div>
+										))}
+									</div>
+								) : isError ? (
+									<p className="py-20 text-center text-sm text-[#DC2626]">
+										Couldn&apos;t load your contacts. Try again shortly.
+									</p>
+								) : matches.length === 0 ? (
+									<p className="py-20 text-center text-sm text-[#64748B]">
+										{contacts?.length
+											? "No contacts match your search"
+											: "You don't have any contacts yet"}
+									</p>
+								) : (
+									<div className="flex flex-col">
+										{matches.slice(0, shown).map((c) => {
+											const temp = temperatureOf(c);
+											const disabled = !canEmail(c);
+											return (
+												<label
+													key={c._id}
+													className={`grid grid-cols-[32px_1.2fr_1fr_1.4fr_72px] items-center gap-4 border-b border-[#F1F5F9] px-4 py-3 text-sm text-[#334155] max-md:grid-cols-[32px_1fr_72px] ${
+														disabled
+															? "opacity-60 cursor-not-allowed"
+															: "cursor-pointer hover:bg-[#F7FAFC]"
+													}`}
+												>
+													<input
+														type="checkbox"
+														checked={isChecked(c)}
+														disabled={disabled}
+														onChange={() => toggle(c)}
+														className="h-4 w-4 accent-[#0091FE] cursor-pointer disabled:cursor-not-allowed"
+													/>
+													<span className="flex min-w-0 flex-col">
+														<span className="truncate font-medium text-[#0F172A]">
+															{fullName(c)}
+														</span>
+														{c.role_title && (
+															<span className="truncate text-xs text-[#64748B]">
+																{c.role_title}
+															</span>
+														)}
+													</span>
+													<span className="truncate text-[#64748B] max-md:hidden">
+														{c.company_id?.name || "—"}
+													</span>
+													<span className="truncate max-md:hidden">
+														{disabled ? (
+															<span className="italic text-[#94A3B8]">No email</span>
+														) : (
+															c.email
+														)}
+													</span>
+													<span className="flex justify-end">
+														{temp && TEMPERATURE_STYLES[temp] && (
+															<span
+																className={`rounded-full px-2.5 py-1 text-xs capitalize ${TEMPERATURE_STYLES[temp]}`}
+															>
+																{temp}
+															</span>
+														)}
+													</span>
+												</label>
+											);
+										})}
+									</div>
+								)}
+								{matches.length > shown && (
+									<div className="flex justify-center pt-4">
+										<button
+											type="button"
+											onClick={() => setShown((n) => n + PAGE)}
+											className="rounded-full border border-[#D9E1E8] bg-white px-5 py-2 text-xs text-[#334155] hover:bg-gray-50 cursor-pointer"
+										>
+											Show more ({matches.length - shown} left)
+										</button>
+									</div>
+								)}
+							</>
+						)}
+					</div>
+				</div>
+
+				<div className="flex items-center justify-between gap-3 border-t border-[#E2E8F0] px-6 py-3">
+					<span className="text-sm text-[#334155] truncate">
+						{summary || (
+							<span className="text-[#94A3B8]">Nobody selected yet</span>
+						)}
+					</span>
+					<div className="flex items-center gap-2 shrink-0">
 						<button
 							type="button"
 							onClick={onClose}
-							className="h-12 rounded-full border border-[#E2E8F0] bg-white px-12 text-sm text-[#0F172A] hover:bg-gray-50 cursor-pointer max-md:px-6"
+							className="h-9 rounded-full border border-[#D9E1E8] px-5 text-sm text-[#334155] hover:bg-gray-50 cursor-pointer"
 						>
 							Cancel
 						</button>
@@ -166,139 +421,150 @@ function AddContactsWindow({ audience, onDone, onClose }: Props) {
 							type="button"
 							onClick={done}
 							disabled={!canFinish}
-							title={canFinish ? undefined : "Pick at least one contact"}
-							className="h-12 rounded-full bg-[#0091FE] px-24 text-sm text-white hover:bg-[#0076D6] cursor-pointer max-md:px-8 disabled:cursor-not-allowed disabled:bg-[#9CCFFF]"
+							title={canFinish ? undefined : "Pick a contact or add an email"}
+							className="h-9 rounded-full bg-[#0091FE] px-6 text-sm font-medium text-white hover:bg-[#0082E6] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
 						>
 							Done
 						</button>
 					</div>
 				</div>
-
-				<div className="flex flex-wrap items-center justify-between gap-4 px-6 pt-8 pb-6 md:px-12">
-					<label className="flex h-12 items-center gap-4 rounded-md border border-[#E2E8F0] bg-white px-4 pr-10 text-xs text-[#0F172A] cursor-pointer">
-						<input
-							type="checkbox"
-							checked={selectAllChecked}
-							onChange={toggleSelectAll}
-							disabled={!contacts?.length}
-							className="h-4 w-4 accent-[#0091FE] cursor-pointer"
-						/>
-						{narrowed ? "Select all shown" : "Select All"}
-					</label>
-
-					<div className="flex h-12 min-w-64 flex-1 max-w-[630px] items-center gap-3 rounded-full border border-[#D9E1E8] bg-[#F2F7FB] px-5">
-						<Search size={20} color="#0F172A" />
-						<input
-							value={search}
-							onChange={(e) => {
-								setSearch(e.target.value);
-								setShown(PAGE);
-							}}
-							placeholder="Search by name,email,company..."
-							className="flex-1 bg-transparent text-sm outline-none placeholder:text-[#64748B]"
-						/>
-					</div>
-
-					<div className="flex items-center gap-2">
-						{FILTERS.map((f) => (
-							<button
-								key={f.value}
-								type="button"
-								onClick={() => {
-									setFilter(f.value);
-									setShown(PAGE);
-								}}
-								className={`h-11 rounded-full px-3.5 text-sm cursor-pointer ${
-									filter === f.value
-										? "bg-[#0091FE] text-white"
-										: "border border-[#D9E1E8] bg-[#F2F7FB] text-[#334155] hover:bg-gray-200"
-								}`}
-							>
-								{f.label}
-							</button>
-						))}
-					</div>
-				</div>
-
-				<div className="flex-1 overflow-y-auto px-6 pb-6 md:px-12">
-					{isLoading ? (
-						<div className="overflow-hidden rounded-xl border border-[#E2E8F0]">
-							{Array.from({ length: 8 }, (_, i) => (
-								<div
-									key={i}
-									className="grid grid-cols-[40px_1.2fr_1fr_1.4fr_96px] items-center gap-4 border-b border-[#E2E8F0] bg-[#F7FAFC] px-6 py-5 last:border-b-0 max-md:grid-cols-[32px_1fr_80px]"
-								>
-									<Bone className="h-4 w-4 rounded-sm" />
-									<Bone className="h-3.5 w-3/4 justify-self-center" />
-									<Bone className="h-3.5 w-1/2 justify-self-center max-md:hidden" />
-									<Bone className="h-3.5 w-2/3 justify-self-center max-md:hidden" />
-									<Bone className="h-7 w-16 rounded-full justify-self-center" />
-								</div>
-							))}
-						</div>
-					) : isError ? (
-						<p className="py-20 text-center text-sm text-[#DC2626]">
-							Couldn&apos;t load your contacts. Try again shortly.
-						</p>
-					) : matches.length === 0 ? (
-						<p className="py-20 text-center text-sm text-foreground">
-							{contacts?.length ? "No contacts match your search" : "You don't have any contacts yet"}
-						</p>
-					) : (
-						<div className="overflow-hidden rounded-xl border border-[#E2E8F0]">
-							{matches.slice(0, shown).map((c) => {
-								const temp = temperatureOf(c);
-								const disabled = !canEmail(c);
-								return (
-									<label
-										key={c._id}
-										className={`grid grid-cols-[40px_1.2fr_1fr_1.4fr_96px] items-center gap-4 border-b border-[#E2E8F0] bg-[#F7FAFC] px-6 py-4 text-center text-sm text-[#334155] last:border-b-0 max-md:grid-cols-[32px_1fr_80px] ${
-											disabled ? "opacity-60 cursor-not-allowed" : "cursor-pointer hover:bg-[#EEF5FB]"
-										}`}
-									>
-										<input
-											type="checkbox"
-											checked={isChecked(c)}
-											disabled={disabled}
-											onChange={() => toggle(c)}
-											className="h-4 w-4 accent-[#0091FE] cursor-pointer disabled:cursor-not-allowed"
-										/>
-										<span className="flex flex-col">
-											<span className="text-[#334155]">{fullName(c)}</span>
-											{c.role_title && (
-												<span className="font-medium text-[#0F172A]">{c.role_title}</span>
-											)}
-										</span>
-										<span className="truncate max-md:hidden">{c.company_id?.name || "—"}</span>
-										<span className="truncate max-md:hidden">
-											{disabled ? <span className="italic text-[#94A3B8]">No email</span> : c.email}
-										</span>
-										<span className="flex justify-center">
-											{temp && TEMPERATURE_STYLES[temp] && (
-												<span className={`rounded-full px-3 py-1.5 text-sm capitalize ${TEMPERATURE_STYLES[temp]}`}>
-													{temp}
-												</span>
-											)}
-										</span>
-									</label>
-								);
-							})}
-						</div>
-					)}
-					{matches.length > shown && (
-						<div className="flex justify-center pt-4">
-							<button
-								type="button"
-								onClick={() => setShown((n) => n + PAGE)}
-								className="rounded-full border border-[#D9E1E8] bg-white px-5 py-2 text-xs text-[#334155] hover:bg-gray-50 cursor-pointer"
-							>
-								Show more ({matches.length - shown} left)
-							</button>
-						</div>
-					)}
-				</div>
 			</DialogContent>
 		</Dialog>
+	);
+}
+
+// "Other emails": paste addresses separated by commas (or new lines); they're
+// checked, deduplicated and shown as chips that can be removed one by one
+function PastedEmails({
+	emails,
+	setEmails,
+	contacts,
+}: {
+	emails: string[];
+	setEmails: (emails: string[]) => void;
+	contacts?: Contact[];
+}) {
+	const [text, setText] = useState("");
+	const [rejected, setRejected] = useState<string[]>([]);
+	const known = useMemo(
+		() => new Set((contacts ?? []).map((c) => c.email?.trim().toLowerCase()).filter(Boolean)),
+		[contacts],
+	);
+	const inCrm = emails.filter((e) => known.has(e));
+
+	const add = (input = text) => {
+		const { valid, invalid } = parseEmails(input);
+		const have = new Set(emails);
+		const fresh = valid.filter((e) => !have.has(e));
+		const room = MAX_EMAILS - emails.length;
+		setEmails([...emails, ...fresh.slice(0, Math.max(0, room))]);
+		setRejected([
+			...invalid,
+			...(fresh.length > room ? [`${fresh.length - room} over the ${MAX_EMAILS} limit`] : []),
+		]);
+		setText("");
+	};
+
+	return (
+		<div className="flex flex-col gap-4 pt-1">
+			<div className="flex flex-col gap-1">
+				<span className="text-sm font-medium text-[#0F172A]">
+					Send to people who aren&apos;t in your CRM
+				</span>
+				<span className="text-xs text-[#64748B]">
+					Paste email addresses separated by commas. They get this email along
+					with any contacts you picked, and aren&apos;t added to your contacts.
+				</span>
+			</div>
+			<div className="flex flex-col gap-2 rounded-lg border border-[#D9E1E8] bg-[#F7FAFC] p-3 focus-within:border-[#0091FE] focus-within:bg-white">
+				<textarea
+					autoFocus
+					value={text}
+					onChange={(e) => setText(e.target.value)}
+					onKeyDown={(e) => {
+						if (e.key === "Enter" && !e.shiftKey) {
+							e.preventDefault();
+							add();
+						}
+					}}
+					onPaste={(e) => {
+						// Pasting a list adds it straight away
+						const pasted = e.clipboardData.getData("text");
+						if (/[,;\n]/.test(pasted)) {
+							e.preventDefault();
+							add(`${text},${pasted}`);
+						}
+					}}
+					rows={4}
+					placeholder="ada@example.com, tunde@company.co, sam@studio.io"
+					className="w-full resize-none bg-transparent text-sm text-[#0F172A] outline-none placeholder:text-[#94A3B8]"
+				/>
+				<div className="flex items-center justify-between gap-3">
+					<span className="text-[11px] text-[#94A3B8]">
+						Press Enter to add · up to {MAX_EMAILS} addresses
+					</span>
+					<button
+						type="button"
+						onClick={() => add()}
+						disabled={!text.trim()}
+						className="h-8 rounded-full bg-[#0091FE] px-4 text-xs font-medium text-white hover:bg-[#0082E6] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+					>
+						Add emails
+					</button>
+				</div>
+			</div>
+
+			{rejected.length > 0 && (
+				<p className="rounded-md bg-[#FEF2F2] px-3 py-2 text-xs text-[#B91C1C]">
+					Not added, these don&apos;t look like email addresses:{" "}
+					<span className="font-medium">{rejected.join(", ")}</span>
+				</p>
+			)}
+
+			{emails.length > 0 && (
+				<div className="flex flex-col gap-2">
+					<div className="flex items-center justify-between">
+						<span className="text-xs font-medium text-[#334155]">
+							{emails.length} {emails.length === 1 ? "address" : "addresses"} added
+						</span>
+						<button
+							type="button"
+							onClick={() => {
+								setEmails([]);
+								setRejected([]);
+							}}
+							className="text-xs text-[#64748B] hover:text-[#DC2626] cursor-pointer"
+						>
+							Clear all
+						</button>
+					</div>
+					<div className="flex flex-wrap gap-1.5">
+						{emails.map((e) => (
+							<span
+								key={e}
+								className="flex items-center gap-1 rounded-full bg-[#E6F2FF] py-1 pl-3 pr-1 text-xs text-[#0F172A]"
+							>
+								{e}
+								<button
+									type="button"
+									aria-label={`Remove ${e}`}
+									onClick={() => setEmails(emails.filter((x) => x !== e))}
+									className="rounded-full p-0.5 text-[#64748B] hover:bg-white hover:text-[#DC2626] cursor-pointer"
+								>
+									<X size={12} />
+								</button>
+							</span>
+						))}
+					</div>
+					{inCrm.length > 0 && (
+						<p className="text-[11px] text-[#64748B]">
+							{inCrm.length === 1 ? "One of these is" : `${inCrm.length} of these are`}{" "}
+							already a contact. They&apos;ll only get the email once.
+						</p>
+					)}
+				</div>
+			)}
+		</div>
 	);
 }
 

@@ -24,14 +24,58 @@ const TEMPERATURE_LABELS: Record<ContactTemperature, string> = {
 export const isAllContacts = (audience?: BroadcastAudience) =>
 	!audience || (!!audience.all && !audience.contact_ids?.length);
 
+// Sending to pasted addresses that aren't CRM contacts (audience.emails).
+// Off until the backend accepts audience.emails; turn it on with
+// NEXT_PUBLIC_BROADCAST_EXTERNAL_EMAILS=true
+export const EXTERNAL_EMAILS_ENABLED =
+	process.env.NEXT_PUBLIC_BROADCAST_EXTERNAL_EMAILS === "true";
+
+// Has someone to send to: all contacts, picked contacts or pasted emails
+export const hasRecipients = (audience?: BroadcastAudience) =>
+	isAllContacts(audience) || !!audience?.contact_ids?.length || !!audience?.emails?.length;
+
+// Pull email addresses out of pasted text (commas, semicolons, spaces or new
+// lines between them, and "Name <a@b.com>" works too). Returns the valid ones,
+// deduplicated case-insensitively, and the bits that aren't addresses.
+const EMAIL_RE = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]{2,}$/;
+export const parseEmails = (text: string) => {
+	const valid: string[] = [];
+	const invalid: string[] = [];
+	const seen = new Set<string>();
+	for (const raw of text.split(/[,;\n\t]+/)) {
+		const part = raw.trim();
+		if (!part) continue;
+		const inner = part.match(/<([^>]+)>/)?.[1] ?? part;
+		for (const bit of inner.split(/\s+/)) {
+			const email = bit.trim().replace(/^mailto:/i, "").toLowerCase();
+			if (!email) continue;
+			if (!EMAIL_RE.test(email)) invalid.push(bit);
+			else if (!seen.has(email)) {
+				seen.add(email);
+				valid.push(email);
+			}
+		}
+	}
+	return { valid, invalid };
+};
+
 // Who a broadcast goes to, in a few words. Audiences are "all contacts" or a
 // picked list; older broadcasts may have been saved with a temperature group.
 export const audienceSummary = (audience?: BroadcastAudience) => {
+	const extra = audience?.emails?.length ?? 0;
+	const plusEmails = extra ? ` + ${extra} ${extra === 1 ? "email" : "emails"}` : "";
 	if (audience?.contact_ids?.length) {
 		const n = audience.contact_ids.length;
-		return { label: `${n} ${n === 1 ? "contact" : "contacts"}`, style: "bg-[#0091FE] text-white" };
+		return {
+			label: `${n} ${n === 1 ? "contact" : "contacts"}${plusEmails}`,
+			style: "bg-[#0091FE] text-white",
+		};
 	}
-	if (isAllContacts(audience)) return { label: "All contacts", style: "bg-[#FBBF24] text-white" };
+	if (extra && !audience?.all) {
+		return { label: `${extra} ${extra === 1 ? "email" : "emails"}`, style: "bg-[#0091FE] text-white" };
+	}
+	if (isAllContacts(audience))
+		return { label: `All contacts${plusEmails}`, style: "bg-[#FBBF24] text-white" };
 	const temps = audience?.temperature ?? [];
 	if (temps.length === 1) {
 		return { label: `${TEMPERATURE_LABELS[temps[0]]} contacts`, style: TEMPERATURE_STYLES[temps[0]] };

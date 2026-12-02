@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { UserPlus, Users, X } from "lucide-react";
 import { useAudiencePreview } from "@/hooks/bulk_email/broadcasts";
 import { useGetAllContacts } from "@/hooks/contact/get_all_contacts";
@@ -28,6 +28,8 @@ export default function RecipientsCard({
 	const { data: contacts } = useGetAllContacts();
 	const reach = useAudiencePreview(audience);
 	const all = isAllContacts(audience);
+	// "+N more" opens the full list of picked contacts right here
+	const [expanded, setExpanded] = useState(false);
 	const picked = useMemo(() => audience.contact_ids ?? [], [audience.contact_ids]);
 
 	const names = useMemo(() => {
@@ -36,8 +38,10 @@ export default function RecipientsCard({
 			const c = byId.get(id);
 			// Once contacts load, hide picks that were deleted since; the backend skips them
 			if (contacts && !c) return [];
-			const name = c ? [c.first_name, c.last_name].filter(Boolean).join(" ") || c.email : null;
-			return [{ id, name: name || "Loading…" }];
+			// Chips show the address the email goes to; the name is on hover
+			const name = c ? [c.first_name, c.last_name].filter(Boolean).join(" ") : "";
+			const label = c ? c.email?.trim() || name || "No email" : "Loading…";
+			return [{ id, name: label, title: name || undefined }];
 		});
 	}, [contacts, picked]);
 
@@ -67,9 +71,10 @@ export default function RecipientsCard({
 				<span className="text-sm text-[#B45309]">No contacts yet. Add who should get this email.</span>
 			) : (
 				<div className="flex flex-wrap gap-1.5">
-					{names.slice(0, MAX_CHIPS).map((c) => (
+					{(expanded ? names : names.slice(0, MAX_CHIPS)).map((c) => (
 						<span
 							key={c.id}
+							title={c.title}
 							className="flex items-center gap-1 rounded-full bg-[#F1F5F9] py-1 pl-2.5 pr-1 text-xs text-[#334155]"
 						>
 							{c.name}
@@ -86,10 +91,11 @@ export default function RecipientsCard({
 					{names.length > MAX_CHIPS && (
 						<button
 							type="button"
-							onClick={() => setOpen(true)}
+							onClick={() => setExpanded((e) => !e)}
+							aria-expanded={expanded}
 							className="rounded-full bg-[#F1F5F9] px-2.5 py-1 text-xs text-[#0091FE] hover:bg-[#E2E8F0] cursor-pointer"
 						>
-							+{names.length - MAX_CHIPS} more
+							{expanded ? "Show less" : `+${names.length - MAX_CHIPS} more`}
 						</button>
 					)}
 				</div>
@@ -103,7 +109,11 @@ export default function RecipientsCard({
 						"Couldn't count recipients"
 					) : (
 						<>
-							{reach.data?.count ?? 0} will receive this
+							<span className="font-semibold text-[#0F172A]">
+								{(reach.data?.count ?? 0).toLocaleString()}{" "}
+								{reach.data?.count === 1 ? "contact" : "contacts"}
+							</span>{" "}
+							will receive this
 							{!!reach.data?.opted_out &&
 								` · ${reach.data.opted_out} left out (unsubscribed or bounced)`}
 						</>

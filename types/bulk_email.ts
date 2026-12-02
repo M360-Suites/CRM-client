@@ -115,6 +115,11 @@ export interface BroadcastAudience {
 	owner_ids?: string[];
 	company_ids?: string[];
 	contact_ids?: string[];
+	// Addresses that aren't contacts in the CRM, pasted by the sender. Sent
+	// to on top of the contacts picked above. When these are the only
+	// recipients, contact_ids is sent as [] so the audience never falls back
+	// to "everyone".
+	emails?: string[];
 }
 
 export interface BroadcastStats {

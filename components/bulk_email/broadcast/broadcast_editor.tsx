@@ -30,7 +30,7 @@ import {
 } from "@/hooks/bulk_email/templates";
 import { GetEmailTemplate } from "@/services/bulk_email/templates";
 import { Broadcast, BroadcastPayload, EmailDesign } from "@/types/bulk_email";
-import { EDITABLE_STATUSES, isAllContacts } from "../data";
+import { EDITABLE_STATUSES, hasRecipients } from "../data";
 import ConfirmationModal from "../confirmation_modal";
 import EditorHeader, {
 	SavedStatus,
@@ -298,8 +298,8 @@ function Editor({
 		}
 
 		// An empty pick list must never reach the backend as "everyone"
-		if (!isAllContacts(state.draft.audience) && !state.draft.audience.contact_ids?.length) {
-			toast.error("Add at least one contact before sending");
+		if (!hasRecipients(state.draft.audience)) {
+			toast.error("Add at least one contact or email before sending");
 			setPickerOpen(true);
 			return;
 		}

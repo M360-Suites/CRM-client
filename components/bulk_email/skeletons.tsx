@@ -148,8 +148,8 @@ export function ReportSkeleton() {
 				<Bone className="h-4 w-56" />
 				<Bone className="h-3 w-40" />
 			</div>
-			<div className="grid xl:grid-cols-6 md:grid-cols-3 grid-cols-2 gap-4">
-				{Array.from({ length: 6 }, (_, i) => (
+			<div className="grid lg:grid-cols-4 grid-cols-2 gap-4">
+				{Array.from({ length: 8 }, (_, i) => (
 					<div key={i} className="flex flex-col gap-3 rounded-xl border border-[#E8E8E8] bg-white p-4">
 						<div className="flex items-center gap-2.5">
 							<Bone className="size-8 rounded-full" />
@@ -163,7 +163,7 @@ export function ReportSkeleton() {
 			<div className="w-full overflow-x-auto">
 				<table className="w-full min-w-[720px]">
 					<tbody>
-						<TableRowsSkeleton cols={5} rows={6} />
+						<TableRowsSkeleton cols={7} rows={6} />
 					</tbody>
 				</table>
 			</div>

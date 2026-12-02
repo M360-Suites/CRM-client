@@ -21,6 +21,7 @@ import {
 	Broadcast,
 	BroadcastAudience,
 	BroadcastStatus,
+	RecipientEngagement,
 	RecipientStatus,
 } from "@/types/bulk_email";
 
@@ -51,6 +52,7 @@ export const useBroadcast = (id?: string) =>
 export const useBroadcastRecipients = (params: {
 	id: string;
 	status?: RecipientStatus;
+	engagement?: RecipientEngagement;
 	search?: string;
 	page?: number;
 	limit?: number;

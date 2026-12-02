@@ -124,6 +124,13 @@ export interface BroadcastStats {
 	bounced?: number;
 	complained?: number;
 	skipped?: number;
+	// Engagement, from the open-tracking image and click redirect
+	opened?: number; // a click also counts as an open
+	clicked?: number;
+	delivered?: number; // sent minus bounced
+	open_rate?: number; // opened / delivered, as a percentage (42.5)
+	click_rate?: number; // clicked / delivered, as a percentage
+	click_to_open_rate?: number; // clicked / opened, as a percentage
 }
 
 export interface PersonRef {
@@ -181,6 +188,8 @@ export type RecipientStatus =
 	| "complained"
 	| "skipped";
 
+export type RecipientEngagement = "opened" | "clicked" | "not_opened";
+
 export interface BroadcastRecipient {
 	_id: string;
 	contact_id?: string | null;
@@ -189,6 +198,10 @@ export interface BroadcastRecipient {
 	status: RecipientStatus;
 	error?: string | null;
 	sent_at?: string | null;
+	opened_at?: string | null;
+	open_count?: number;
+	clicked_at?: string | null;
+	click_count?: number;
 }
 
 export interface TestSendResult {

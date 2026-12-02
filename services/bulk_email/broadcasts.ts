@@ -8,6 +8,7 @@ import {
 	BroadcastRecipient,
 	BroadcastStatus,
 	Paginated,
+	RecipientEngagement,
 	RecipientStatus,
 	TestSendResult,
 } from "@/types/bulk_email";
@@ -89,6 +90,7 @@ export const GetBroadcastRecipients = async ({
 }: {
 	id: string;
 	status?: RecipientStatus;
+	engagement?: RecipientEngagement;
 	search?: string;
 	page?: number;
 	limit?: number;

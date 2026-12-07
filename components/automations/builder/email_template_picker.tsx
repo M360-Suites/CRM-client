@@ -156,22 +156,57 @@ function Preview({ id }: { id: string | null }) {
 	);
 }
 
+// A button that leaves for the template editor in this tab when given
+// onClick, or a link that opens it in a new tab
+function TemplateLink({
+	href,
+	onClick,
+	className,
+	children,
+}: {
+	href: string;
+	onClick?: () => void;
+	className: string;
+	children: React.ReactNode;
+}) {
+	return onClick ? (
+		<button type="button" onClick={onClick} className={`${className} cursor-pointer`}>
+			{children}
+		</button>
+	) : (
+		<Link href={href} target="_blank" className={className}>
+			{children}
+		</Link>
+	);
+}
+
 // Choose which saved template an email step sends, with a full preview
 // before confirming
 export default function EmailTemplatePicker({
 	open,
 	onOpenChange,
 	selectedId,
+	previewFirst,
 	onUse,
+	onEdit,
+	onCreate,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	selectedId: string | null;
+	// The template to preview on open, if not the selected one
+	previewFirst?: string | null;
 	onUse: (template: EmailTemplate) => void;
+	// Given these, Edit and New template stay in this tab; otherwise they
+	// open a new one
+	onEdit?: (templateId: string) => void;
+	onCreate?: () => void;
 }) {
 	const [search, setSearch] = useState("");
 	const term = useDebounced(search.trim());
-	const [previewId, setPreviewId] = useState<string | null>(selectedId);
+	const [previewId, setPreviewId] = useState<string | null>(
+		previewFirst ?? selectedId,
+	);
 	const { data, isLoading, isError } = useEmailTemplates({
 		search: term || undefined,
 		limit: LIMIT,
@@ -237,14 +272,14 @@ export default function EmailTemplatePicker({
 										: term
 											? "No templates match your search"
 											: "You haven't saved any templates yet"}
-									<Link
+									<TemplateLink
 										href="/bulk-email/templates/new"
-										target="_blank"
+										onClick={onCreate}
 										className="flex items-center gap-1.5 text-[#0091FE] hover:underline"
 									>
 										<Plus size={14} />
 										Create a template
-									</Link>
+									</TemplateLink>
 								</div>
 							)}
 							{templates.map((t) => (
@@ -270,23 +305,23 @@ export default function EmailTemplatePicker({
 
 				<div className="flex max-sm:flex-col-reverse items-center justify-between gap-3 border-t border-[#E2E8F0] px-6 py-3">
 					<div className="flex items-center gap-4 text-xs">
-						<Link
+						<TemplateLink
 							href="/bulk-email/templates/new"
-							target="_blank"
+							onClick={onCreate}
 							className="flex items-center gap-1.5 text-[#0091FE] hover:underline"
 						>
 							<Plus size={14} />
 							New template
-						</Link>
+						</TemplateLink>
 						{previewId && (
-							<Link
+							<TemplateLink
 								href={`/bulk-email/templates/${previewId}`}
-								target="_blank"
+								onClick={onEdit && (() => onEdit(previewId))}
 								className="flex items-center gap-1.5 text-[#334155] hover:underline"
 							>
-								<ExternalLink size={14} />
+								{!onEdit && <ExternalLink size={14} />}
 								Edit this template
-							</Link>
+							</TemplateLink>
 						)}
 					</div>
 					<div className="flex items-center gap-2">

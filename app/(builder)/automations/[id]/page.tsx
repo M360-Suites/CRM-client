@@ -10,15 +10,17 @@ export default async function Page({
 	searchParams,
 }: {
 	params: Promise<{ id: string }>;
-	searchParams: Promise<{ template?: string; name?: string }>;
+	// ?pick=<id> comes back from the template editor (see return_draft.ts)
+	searchParams: Promise<{ template?: string; name?: string; pick?: string }>;
 }) {
 	const { id } = await params;
 	// /automations/new?template=<id>&name=<name> starts from a saved template
-	const { template, name } = await searchParams;
+	const { template, name, pick } = await searchParams;
 	return (
 		<WorkflowBuilder
 			id={id}
 			template={template ? { id: template, name: name || "New automation" } : undefined}
+			pick={pick}
 		/>
 	);
 }

@@ -19,6 +19,7 @@ import {
 import ConfirmationModal from "@/components/bulk_email/confirmation_modal";
 import {
 	Automation,
+	EmailStepConfig,
 	EmailTrigger,
 	EmailTriggerInput,
 	WorkflowStep,
@@ -36,12 +37,30 @@ import {
 	TriggerPanel,
 } from "./panels";
 import PublishModal from "./publish_modal";
+import {
+	ReturnDraft,
+	stashReturnDraft,
+	takeReturnDraft,
+	templateEditHref,
+} from "./return_draft";
 import { useHistory } from "./use_history";
 import WorkflowCanvas from "./workflow_canvas";
 
 const STATUS_LABEL = { draft: "Draft", active: "Active", paused: "Paused" };
 
-function Builder({ initial }: { initial: Automation }) {
+function Builder({
+	initial,
+	initialSelected = "trigger",
+	initialPicker,
+	restored = false,
+}: {
+	initial: Automation;
+	initialSelected?: string | null;
+	// Reopen the selected email step's template picker on this template
+	initialPicker?: { previewId: string | null };
+	// Brought back from the tab: save it again, in case the last save failed
+	restored?: boolean;
+}) {
 	const router = useRouter();
 	const { state: automation, set, undo, redo, canUndo, canRedo } =
 		useHistory(initial);
@@ -51,18 +70,22 @@ function Builder({ initial }: { initial: Automation }) {
 	const savedId = useRef<string | null>(initial._id === "new" ? null : initial._id);
 	// What the API last stored, to know when there are unsaved changes
 	const [savedKey, setSavedKey] = useState(() =>
-		initial._id === "new" ? "" : JSON.stringify(toInput(initial)),
+		initial._id === "new" || restored ? "" : JSON.stringify(toInput(initial)),
 	);
 	const [saving, setSaving] = useState(false);
 	const [saveError, setSaveError] = useState("");
 	// Saves run one after another, so a quick second edit can't create twice
 	const queue = useRef<Promise<unknown>>(Promise.resolve());
-	const [selected, setSelected] = useState<string | null>("trigger");
+	const [selected, setSelected] = useState<string | null>(initialSelected);
 	// The setup panel can be folded away to give the canvas more room;
 	// picking a step opens it again
 	const [panelOpen, setPanelOpen] = useState(true);
+	const [leaving, setLeaving] = useState(false);
+	// Used once: picking another step means the trip back is over
+	const [reopenPicker, setReopenPicker] = useState(initialPicker);
 	const selectStep = (id: string | null) => {
 		setSelected(id);
+		setReopenPicker(undefined);
 		if (id) setPanelOpen(true);
 	};
 	const [publishing, setPublishing] = useState(false);
@@ -153,6 +176,34 @@ function Builder({ initial }: { initial: Automation }) {
 		if (!quiet) toast.success("Step saved", BUILDER_TOAST);
 	};
 
+	// Edit a template (or make one, when templateId is null) in this tab and
+	// come back to the same state: save what the API can hold, keep the rest
+	// for the tab, then go. From the picker, it opens again on the way back.
+	const editTemplate = async (
+		stepId: string,
+		config: EmailStepConfig,
+		templateId: string | null,
+		fromPicker: boolean,
+	) => {
+		if (leaving) return;
+		setLeaving(true);
+		const next: Automation = {
+			...automation,
+			steps: updateStep(automation.steps, stepId, (s) => ({ ...s, config }) as WorkflowStep),
+		};
+		if (canSave(next) && JSON.stringify(toInput(next)) !== savedKey) {
+			// A failed save isn't fatal: the tab still keeps the draft
+			await persist(next).catch(() => undefined);
+		}
+		const id = savedId.current ?? "new";
+		stashReturnDraft(id, {
+			automation: { ...next, _id: id },
+			selected: stepId,
+			...(fromPicker ? { picker: { previewId: templateId } } : {}),
+		});
+		router.push(templateEditHref(templateId, `/automations/${id}`));
+	};
+
 	const deleteStep = (id: string) => {
 		setSteps((steps) => removeStep(steps, id));
 		setSelected(null);
@@ -195,6 +246,10 @@ function Builder({ initial }: { initial: Automation }) {
 						initial={step.config}
 						trigger={automation.trigger}
 						onSave={(c, quiet) => saveConfig(step.id, c, quiet)}
+						onEditTemplate={(c, templateId, fromPicker) =>
+							editTemplate(step.id, c, templateId, fromPicker)
+						}
+						reopenPicker={reopenPicker}
 					/>
 				);
 			case "split":
@@ -344,12 +399,30 @@ function Builder({ initial }: { initial: Automation }) {
 export default function WorkflowBuilder({
 	id,
 	template,
+	pick,
 }: {
 	id: string;
 	template?: { id: string; name: string };
+	// The template just edited or made, when back from the template editor
+	pick?: string;
 }) {
 	const isNew = id === "new";
-	const { data, isLoading, isError } = useEmailTrigger(isNew ? undefined : id);
+	// Left by editTemplate on the way to the template editor. undefined until
+	// the tab's storage has been checked (it isn't there during server render).
+	const [draft, setDraft] = useState<ReturnDraft | null | undefined>(undefined);
+	useEffect(() => {
+		const found = takeReturnDraft(id);
+		// The picker previews the template that was just edited or made
+		if (found?.picker && pick) found.picker = { previewId: pick };
+		// Drop ?pick so a refresh doesn't reuse it
+		if (pick) window.history.replaceState(null, "", `/automations/${id}`);
+		// Effects run twice in dev; keep what the first run found
+		// eslint-disable-next-line react-hooks/set-state-in-effect
+		setDraft((prev) => prev ?? found);
+	}, [id, pick]);
+	const { data, isLoading, isError } = useEmailTrigger(
+		isNew || draft ? undefined : id,
+	);
 	const [fresh] = useState(() => {
 		if (!isNew) return null;
 		const automation = createAutomation(template && { name: template.name });
@@ -364,9 +437,20 @@ export default function WorkflowBuilder({
 		return automation;
 	});
 
-	if (fresh) return <Builder key="new" initial={fresh} />;
+	if (draft)
+		return (
+			<Builder
+				key={id}
+				initial={draft.automation}
+				initialSelected={draft.selected}
+				initialPicker={draft.picker}
+				restored
+			/>
+		);
 
-	if (isLoading) {
+	if (fresh && draft === null) return <Builder key="new" initial={fresh} />;
+
+	if (draft === undefined || isLoading) {
 		return (
 			<div className="flex flex-col items-center gap-3 py-32 text-sm text-[#64748B]">
 				<LoaderCircle size={22} className="animate-spin text-[#0091FE]" />

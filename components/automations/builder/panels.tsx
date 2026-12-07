@@ -12,6 +12,7 @@ import {
 	Eye,
 	Hourglass,
 	LoaderCircle,
+	Pencil,
 	Send,
 	Mail,
 	Split,
@@ -333,15 +334,27 @@ export function EmailPanel({
 	trigger,
 	onSave,
 	onDelete,
+	onEditTemplate,
+	reopenPicker,
 }: {
 	initial: EmailStepConfig;
 	// Words the recipient choice after what starts the automation
 	trigger: TriggerConfig;
 	onSave: (config: EmailStepConfig, quiet?: boolean) => void;
 	onDelete: () => void;
+	// Leave for the template editor in this tab, keeping the panel's edits.
+	// templateId null makes a new template; fromPicker reopens the picker on
+	// the way back.
+	onEditTemplate?: (
+		config: EmailStepConfig,
+		templateId: string | null,
+		fromPicker: boolean,
+	) => void;
+	// Back from the template editor with the picker open on this template
+	reopenPicker?: { previewId: string | null };
 }) {
 	const [c, setC] = useState(initial);
-	const [picking, setPicking] = useState(false);
+	const [picking, setPicking] = useState(!!reopenPicker);
 	return (
 		<PanelShell
 			type="email"
@@ -362,6 +375,10 @@ export function EmailPanel({
 						id={c.template_id}
 						name={c.template_name}
 						onChange={() => setPicking(true)}
+						onEdit={
+							onEditTemplate &&
+							(() => onEditTemplate(c, c.template_id, false))
+						}
 					/>
 				) : (
 					<button
@@ -398,6 +415,9 @@ export function EmailPanel({
 					open
 					onOpenChange={setPicking}
 					selectedId={c.template_id}
+					previewFirst={reopenPicker?.previewId}
+					onEdit={onEditTemplate && ((id) => onEditTemplate(c, id, true))}
+					onCreate={onEditTemplate && (() => onEditTemplate(c, null, true))}
 					onUse={(t) => {
 						const next = {
 							...c,
@@ -427,10 +447,13 @@ function ChosenTemplate({
 	id,
 	name,
 	onChange,
+	onEdit,
 }: {
 	id: string;
 	name: string;
 	onChange: () => void;
+	// Without it, Edit opens the template in a new tab
+	onEdit?: () => void;
 }) {
 	const { data } = useEmailTemplate(id);
 	const { data: me } = useUserProfile();
@@ -457,14 +480,25 @@ function ChosenTemplate({
 					<Eye size={14} />
 					Preview or change
 				</button>
-				<Link
-					href={`/bulk-email/templates/${id}`}
-					target="_blank"
-					className="flex items-center justify-center gap-1.5 h-8 rounded-full border border-[#D9E1E8] px-3 text-xs text-[#334155] hover:bg-gray-50"
-				>
-					<ExternalLink size={14} />
-					Edit
-				</Link>
+				{onEdit ? (
+					<button
+						type="button"
+						onClick={onEdit}
+						className="flex items-center justify-center gap-1.5 h-8 rounded-full border border-[#D9E1E8] px-3 text-xs text-[#334155] hover:bg-gray-50 cursor-pointer"
+					>
+						<Pencil size={14} />
+						Edit
+					</button>
+				) : (
+					<Link
+						href={`/bulk-email/templates/${id}`}
+						target="_blank"
+						className="flex items-center justify-center gap-1.5 h-8 rounded-full border border-[#D9E1E8] px-3 text-xs text-[#334155] hover:bg-gray-50"
+					>
+						<ExternalLink size={14} />
+						Edit
+					</Link>
+				)}
 			</div>
 			<div className="flex flex-col gap-1 border-t border-[#E2E8F0] px-3 py-2.5">
 				<button

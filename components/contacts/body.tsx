@@ -1,6 +1,6 @@
 "use client";
 
-import { Search, Trash2, X } from "lucide-react";
+import { Search } from "lucide-react";
 import handleRelativeTime, {
 	ContactTabs,
 	getInitials,
@@ -12,13 +12,15 @@ import { useGetContacts } from "@/hooks/contact/get_contacts";
 import { useDeleteContact } from "@/hooks/contact/delete_contact";
 import { useBulkDeleteContacts } from "@/hooks/contact/bulk_delete";
 import { useUserProfile } from "@/hooks/user/profile";
-import ConfirmModal from "@/components/custom/common/confirm_action_modal";
 import { CustomButton } from "@/components/custom/common/customButton";
 import { CustomDrawer } from "@/components/custom/common/drawer";
 import CustomPagination from "../custom/common/customPagination";
 import AddContactForm from "./forms/add_contact";
 import Detail from "./forms/detail";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSelection } from "@/hooks/use-selection";
+import { SelectCheckbox } from "../custom/common/selectCheckbox";
+import { BulkActionBar } from "../custom/common/bulkActionBar";
 
 const ContactRowSkeleton = () => (
 	<div className="flex items-center justify-between p-4 border-b last:border-b-0 animate-pulse">
@@ -47,14 +49,10 @@ export default function Body() {
 	const [page, setPage] = useState(1);
 	const [limit, setLimit] = useState(25);
 	const [search, setSearch] = useState("");
-	// Contacts ticked for bulk delete (this page only; cleared when the list changes)
-	const [selected, setSelected] = useState<Set<string>>(new Set());
-	const [confirmingDelete, setConfirmingDelete] = useState(false);
 	const { data: me } = useUserProfile();
 	// The backend only lets admins and sales managers bulk delete
 	const canBulkDelete = me?.role === "admin" || me?.role === "sales_manager";
 	const bulkDelete = useBulkDeleteContacts();
-	const clearSelection = () => setSelected(new Set());
 
 	const {
 		data: contacts,
@@ -69,6 +67,14 @@ export default function Body() {
 	});
 	const { mutate: deleteContact, isPending: isLoading } = useDeleteContact();
 	const isFiltering = search.trim() !== "" || activeTab !== ContactTabs.ALL;
+	// Contacts ticked for bulk delete (this page only; cleared when the list changes)
+	const { selected, toggle, toggleAll, clear } = useSelection();
+	const clearSelection = clear;
+	const pageIds = contacts?.data.map((c) => c._id) ?? [];
+	const selectedOnPage = pageIds.filter((id) => selected.has(id)).length;
+
+	// Selection only covers the visible page
+	useEffect(clear, [clear, page, limit, search, activeTab]);
 
 	return (
 		<div className="w-full flex-col flex gap-8">
@@ -147,121 +153,74 @@ export default function Body() {
 					contacts &&
 					contacts.data.length > 0 && (
 						<div className="w-full">
-							{canBulkDelete && (
-								<div
-									className={`flex items-center justify-between gap-3 rounded-t-[12px] border border-b-0 border-[#D9E1E8] px-5 max-md:px-2 py-2.5 ${
-										selected.size ? "bg-[#F0F7FF]" : "bg-white"
-									}`}
-								>
-									<label className="flex items-center gap-3 text-sm text-[#334155] cursor-pointer">
-										<input
-											type="checkbox"
-											aria-label="Select all contacts on this page"
-											className="h-4 w-4 accent-[#0091FE] cursor-pointer"
-											checked={
-												contacts.data.length > 0 &&
-												contacts.data.every((c) => selected.has(c._id))
-											}
-											onChange={(e) =>
-												setSelected(
-													e.target.checked
-														? new Set(contacts.data.map((c) => c._id))
-														: new Set(),
-												)
-											}
-										/>
-										{selected.size
-											? `${selected.size} selected`
-											: "Select all on this page"}
-									</label>
-									{selected.size > 0 && (
-										<div className="flex items-center gap-2">
-											<button
-												type="button"
-												disabled={bulkDelete.isPending}
-												onClick={clearSelection}
-												className="flex items-center gap-1 rounded-full px-3 py-1.5 text-xs text-[#64748B] hover:bg-white cursor-pointer"
-											>
-												<X size={13} />
-												Clear
-											</button>
-											<button
-												type="button"
-												onClick={() => setConfirmingDelete(true)}
-												disabled={bulkDelete.isPending}
-												className="flex items-center gap-1.5 rounded-full bg-[#DC2626] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#B91C1C] cursor-pointer disabled:opacity-60 disabled:cursor-wait"
-											>
-												<Trash2 size={13} />
-												Delete selected
-											</button>
-										</div>
-									)}
+							<div className="border border-[#D9E1E8] rounded-t-[12px]">
+								{canBulkDelete && (
+								<div className="flex items-center gap-3 px-5 max-md:px-1.5 py-2.5 border-b border-b-[#D9E1E8] bg-[#F2F7FB] rounded-t-[12px]">
+									<SelectCheckbox
+										label="Select all contacts on this page"
+										checked={
+											pageIds.length > 0 &&
+											selectedOnPage === pageIds.length
+										}
+										indeterminate={
+											selectedOnPage > 0 &&
+											selectedOnPage < pageIds.length
+										}
+										onChange={() => toggleAll(pageIds)}
+									/>
+									<span className="text-xs text-foreground">
+										{selectedOnPage > 0
+											? `${selectedOnPage} selected`
+											: "Select all"}
+									</span>
 								</div>
-							)}
-							<div
-								className={`border border-[#D9E1E8] ${canBulkDelete ? "" : "rounded-t-[12px]"}`}
-							>
+								)}
 								{contacts.data.map((contact, index) => (
 									<CustomDrawer
 										key={index}
 										label="Contact Details"
 										trigger={
 											<div
-												className={`grid ${
-													canBulkDelete
-														? "grid-cols-[24px_2fr_1fr_1fr_1fr]"
-														: "grid-cols-5"
-												} lg:gap-4 gap-1 w-full py-3 max-md:py-2 px-5 max-md:px-1.5 items-center border-b border-b-[#D9E1E8] last:border-b-0 cursor-pointer ${
-													selected.has(contact._id) ? "bg-[#F0F7FF]" : "bg-white"
+												className={`flex items-center gap-3 max-md:gap-1.5 w-full py-3 max-md:py-2 px-5 max-md:px-1.5 border-b border-b-[#D9E1E8] last:border-b-0 cursor-pointer ${
+													selected.has(contact._id)
+														? "bg-[#0091FE]/5"
+														: "bg-white"
 												}`}
 												onClick={() =>
 													setSelectedContact(contact)
 												}
 											>
 												{canBulkDelete && (
-													// Ticking a row must not open its details drawer
-													<span
-														className="flex items-center"
-														onClick={(e) => e.stopPropagation()}
-														onPointerDown={(e) => e.stopPropagation()}
-													>
-														<input
-															type="checkbox"
-															aria-label={`Select ${contact.first_name} ${contact.last_name}`}
-															className="h-4 w-4 accent-[#0091FE] cursor-pointer"
-															checked={selected.has(contact._id)}
-															onChange={(e) => {
-																const next = new Set(selected);
-																if (e.target.checked) next.add(contact._id);
-																else next.delete(contact._id);
-																setSelected(next);
-															}}
-														/>
-													</span>
+													<SelectCheckbox
+														label={`Select ${contact.first_name} ${contact.last_name}`}
+														checked={selected.has(contact._id)}
+														onChange={() =>
+															toggle(contact._id)
+														}
+													/>
 												)}
-												<div
-													className={`flex ${canBulkDelete ? "" : "col-span-2"} items-center gap-4 flex-1 min-w-0`}
-												>
-													<div className="bg-[#D8F3F1] h-10 w-10 max-md:h-8 px-2 max-md:w-8 rounded-full flex items-center justify-center md:text-base text-sm font-medium text-[#2F9E94]">
-														{getInitials(
-															[
-																contact.first_name,
-																contact.last_name,
-															]
-																.filter(Boolean)
-																.join(" "),
-														)}
-													</div>
-													<div className="flex flex-col items-start">
-														<span className="md:text-sm text-xs text-start font-medium">
-															{contact.first_name +
-																" " +
-																contact.last_name}
-														</span>
-														<span className="md:text-sm text-xs font-normal text-foreground">
-															{contact.role_title}
-														</span>
-													</div>
+												<div className="grid grid-cols-5 lg:gap-4 gap-1 max-md:gap-0.5 flex-1 min-w-0 items-center">
+													<div className="flex col-span-2 items-center gap-4 flex-1">
+														<div className="bg-[#D8F3F1] h-10 w-10 max-md:h-8 px-2 max-md:w-8 rounded-full flex items-center justify-center md:text-base text-sm font-medium text-[#2F9E94]">
+															{getInitials(
+																[
+																	contact.first_name,
+																	contact.last_name,
+																]
+																	.filter(Boolean)
+																	.join(" "),
+															)}
+														</div>
+														<div className="flex flex-col items-start">
+															<span className="md:text-sm text-xs text-start font-medium">
+																{contact.first_name +
+																	" " +
+																	contact.last_name}
+															</span>
+															<span className="md:text-sm text-xs font-normal text-foreground">
+																{contact.role_title}
+															</span>
+														</div>
 												</div>
 
 												<div className="flex flex-col items-start overflow-hidden">
@@ -297,6 +256,7 @@ export default function Body() {
 															}
 														</span>
 													</div>
+												</div>
 												</div>
 											</div>
 										}
@@ -348,21 +308,17 @@ export default function Body() {
 					)}
 			</div>
 
-			<ConfirmModal
-				open={confirmingDelete}
-				onOpenChange={(o) => !o && setConfirmingDelete(false)}
-				icon={Trash2}
-				tone="danger"
-				title={`Delete ${selected.size} ${selected.size === 1 ? "contact" : "contacts"}?`}
-				description="They'll be removed from your CRM for good. This can't be undone."
-				confirmLabel={bulkDelete.isPending ? "Deleting…" : "Delete"}
-				pending={bulkDelete.isPending}
-				onConfirm={() => {
+			<BulkActionBar
+				count={selected.size}
+				noun={["contact", "contacts"]}
+				onClear={clear}
+				isDeleting={bulkDelete.isPending}
+				onDelete={(close) => {
 					if (bulkDelete.isPending) return;
 					bulkDelete.mutate(Array.from(selected), {
 						onSuccess: () => {
-							clearSelection();
-							setConfirmingDelete(false);
+							clear();
+							close();
 						},
 					});
 				}}

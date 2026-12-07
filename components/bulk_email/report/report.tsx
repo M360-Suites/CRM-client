@@ -396,6 +396,11 @@ export default function BroadcastReport({ id }: { id: string }) {
 									>
 										<td className="py-3 px-4 text-[13px] text-[#0F172A]">
 											{r.name || "—"}
+											{r.external && (
+												<span className="ml-2 rounded-full bg-[#E6F2FF] px-2 py-0.5 text-[10px] font-medium text-[#0076D6]">
+													Not in CRM
+												</span>
+											)}
 										</td>
 										<td className="py-3 px-4 text-[13px] text-[#334155]">
 											{r.email || "—"}

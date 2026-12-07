@@ -30,7 +30,13 @@ import {
 } from "@/hooks/bulk_email/templates";
 import { GetEmailTemplate } from "@/services/bulk_email/templates";
 import { Broadcast, BroadcastPayload, EmailDesign } from "@/types/bulk_email";
-import { EDITABLE_STATUSES, isAllContacts } from "../data";
+import {
+	EDITABLE_STATUSES,
+	addNameFallbacks,
+	bareNameTags,
+	hasRecipients,
+} from "../data";
+import NameTagWarning from "./name_tag_warning";
 import ConfirmationModal from "../confirmation_modal";
 import EditorHeader, {
 	SavedStatus,
@@ -237,6 +243,32 @@ function Editor({
 		setState((s) => ({ ...s, draft: { ...s.draft, ...patch } }));
 	const setDesign = (design: EmailDesign) => setState((s) => ({ ...s, design }));
 
+	// Name tags without a fallback ("Hi {{contact.first_name}}"), anywhere in the email
+	const nameTags = bareNameTags(
+		state.draft.subject,
+		state.draft.preview_text,
+		JSON.stringify(state.design.doc),
+	);
+
+	// Turn {{contact.first_name}} into {{contact.first_name | there}} in the
+	// subject, preview text and body, and reload the editor with the result
+	const addFallbacks = () => {
+		const doc = JSON.parse(addNameFallbacks(JSON.stringify(state.design.doc)));
+		const design = { ...state.design, doc };
+		setState((s) => ({
+			...s,
+			design,
+			draft: {
+				...s.draft,
+				subject: addNameFallbacks(s.draft.subject),
+				preview_text: addNameFallbacks(s.draft.preview_text),
+			},
+		}));
+		setLoaded({ design, initial: doc });
+		setEditorKey((k) => k + 1);
+		toast.success("Added a fallback: names show as \"there\" when missing");
+	};
+
 	// Push pending edits, making sure the broadcast exists server side
 	const persist = async () => {
 		await flush();
@@ -298,8 +330,8 @@ function Editor({
 		}
 
 		// An empty pick list must never reach the backend as "everyone"
-		if (!isAllContacts(state.draft.audience) && !state.draft.audience.contact_ids?.length) {
-			toast.error("Add at least one contact before sending");
+		if (!hasRecipients(state.draft.audience)) {
+			toast.error("Add at least one contact or email before sending");
 			setPickerOpen(true);
 			return;
 		}
@@ -479,11 +511,19 @@ function Editor({
 						onScheduledAtChange={setScheduledAt}
 						onSendTest={handleTest}
 						testing={testBroadcast.isPending}
+						warning={
+							<NameTagWarning
+								tags={nameTags}
+								audience={state.draft.audience}
+								onFix={addFallbacks}
+							/>
+						}
 					/>
 				</div>
 			)}
 
-			<div className="fixed bottom-0 right-0 z-20 flex items-center gap-5 px-5 py-4">
+			{/* Frosted so it stays readable over the email underneath */}
+			<div className="fixed bottom-4 right-4 z-20 flex items-center gap-5 rounded-xl border border-white/70 bg-white/70 px-4 py-2.5 shadow-[0_8px_24px_rgba(15,23,42,0.12)] backdrop-blur-md">
 				{step === "preview" && (
 					<button
 						onClick={() => setStep("edit")}

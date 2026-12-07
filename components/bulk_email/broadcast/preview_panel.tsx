@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarClock, LoaderCircle, Mail } from "lucide-react";
+import { LoaderCircle, Mail } from "lucide-react";
 import { toast } from "sonner";
 import { useUserStore } from "@/stores/user/user_store";
 import { BroadcastAudience } from "@/types/bulk_email";
 import { audienceSummary } from "../data";
 import { Toggle } from "../email_editor/controls";
+import SchedulePicker from "./schedule_picker";
 import RecipientsCard from "./recipients_card";
 
 export interface BroadcastDraft {
@@ -81,6 +82,7 @@ export default function PreviewPanel({
 	onScheduledAtChange,
 	onSendTest,
 	testing,
+	warning,
 }: {
 	audience: BroadcastAudience;
 	onAudienceChange: (audience: BroadcastAudience) => void;
@@ -93,6 +95,8 @@ export default function PreviewPanel({
 	// Empty list sends to the signed-in user
 	onSendTest: (to: string[]) => void;
 	testing: boolean;
+	// Shown under the audience, e.g. recipients a name tag would leave blank
+	warning?: React.ReactNode;
 }) {
 	const user = useUserStore((s) => s.user);
 	const [testTo, setTestTo] = useState("");
@@ -115,7 +119,7 @@ export default function PreviewPanel({
 	};
 
 	return (
-		<aside className="lg:w-96 w-full shrink-0 self-stretch bg-white">
+		<aside className="lg:w-96 w-full shrink-0 self-start bg-white rounded-xl border border-[#E2E8F0] shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_rgba(15,23,42,0.06)] overflow-hidden">
 			<div className="flex flex-col gap-1 border-b border-[#F1F5F9] px-4 py-4">
 				<h2 className="text-sm font-semibold text-[#0F172A]">
 					Preview &amp; Test Email
@@ -133,6 +137,8 @@ export default function PreviewPanel({
 				setOpen={setPickerOpen}
 			/>
 
+			{warning}
+
 			<div className="flex flex-col gap-3 border-b border-[#F1F5F9] px-4 py-5">
 				<Toggle
 					label="Schedule for later"
@@ -140,17 +146,7 @@ export default function PreviewPanel({
 					onChange={onScheduleChange}
 				/>
 				{schedule && (
-					<label className="flex items-center gap-2 rounded-[4px] border border-[#E2E8F0] px-3 h-8.5 focus-within:border-[#0091FE]">
-						<CalendarClock size={14} color="#64748B" />
-						<input
-							type="datetime-local"
-							aria-label="Send at"
-							value={scheduledAt}
-							min={toLocalInput(new Date())}
-							onChange={(e) => onScheduledAtChange(e.target.value)}
-							className="flex-1 text-xs text-[#0F172A] outline-none bg-transparent"
-						/>
-					</label>
+					<SchedulePicker value={scheduledAt} onChange={onScheduledAtChange} />
 				)}
 			</div>
 

@@ -3,7 +3,14 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Copy, EllipsisVertical, LoaderCircle, Mail, Trash2 } from "lucide-react";
+import {
+	ArrowLeft,
+	Copy,
+	EllipsisVertical,
+	LoaderCircle,
+	Mail,
+	Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { CustomButton } from "@/components/custom/common/customButton";
 import { CustomPopover } from "@/components/custom/common/customPopover";
@@ -22,6 +29,7 @@ import EmailEditor from "../email_editor/email_editor";
 import PreviewButton from "../email_editor/preview_dialog";
 import { renderDesignHtml } from "../email_editor/render";
 import EditorHeader, { SavedStatus, useAutosave } from "./editor_header";
+import { automationReturnHref } from "@/components/automations/builder/return_draft";
 import { EditorPageSkeleton } from "../skeletons";
 
 interface TemplateState {
@@ -38,10 +46,12 @@ function Editor({
 	id,
 	initial,
 	loaded,
+	returnTo,
 }: {
 	id: string;
 	initial: TemplateState;
 	loaded: LoadedDesign;
+	returnTo: string | null;
 }) {
 	const router = useRouter();
 	const updateTemplate = useUpdateEmailTemplate();
@@ -84,6 +94,22 @@ function Editor({
 			{ onSuccess: (b) => setBroadcastId(b._id) },
 		);
 
+	// Opened from an automation: save, then back to the builder, which
+	// restores the workflow as it was left
+	const [returning, setReturning] = useState(false);
+	const saveAndReturn = async () => {
+		if (!returnTo) return;
+		setReturning(true);
+		try {
+			await flush();
+			toast.success("Template saved");
+			router.push(automationReturnHref(returnTo, id));
+		} catch {
+			// toasted by the save mutation; stay so nothing is lost
+			setReturning(false);
+		}
+	};
+
 	const handleTest = async () => {
 		try {
 			await flush();
@@ -96,7 +122,9 @@ function Editor({
 	return (
 		<div className="w-full flex flex-col gap-8 pt-8 pb-8">
 			<EditorHeader
-				backHref="/bulk-email/templates"
+				backHref={
+					returnTo ? automationReturnHref(returnTo, id) : "/bulk-email/templates"
+				}
 				title={template.name}
 				onTitleChange={(name) => update({ name })}
 				right={
@@ -158,16 +186,31 @@ function Editor({
 							subject={template.subject}
 							previewText={template.preview_text}
 						/>
-						<CustomButton
-							onClick={handleCreateBroadcast}
-							disabled={createBroadcast.isPending}
-							className="rounded-[4px] border-0 px-3.5 min-h-8 py-1.5 text-[13px] font-normal"
-						>
-							{createBroadcast.isPending && (
-								<LoaderCircle size={14} className="animate-spin" />
-							)}
-							Create a broadcast
-						</CustomButton>
+						{returnTo ? (
+							<CustomButton
+								onClick={saveAndReturn}
+								disabled={returning}
+								className="rounded-[4px] border-0 px-3.5 min-h-8 py-1.5 text-[13px] font-normal"
+							>
+								{returning ? (
+									<LoaderCircle size={14} className="animate-spin" />
+								) : (
+									<ArrowLeft size={14} />
+								)}
+								Save &amp; back to automation
+							</CustomButton>
+						) : (
+							<CustomButton
+								onClick={handleCreateBroadcast}
+								disabled={createBroadcast.isPending}
+								className="rounded-[4px] border-0 px-3.5 min-h-8 py-1.5 text-[13px] font-normal"
+							>
+								{createBroadcast.isPending && (
+									<LoaderCircle size={14} className="animate-spin" />
+								)}
+								Create a broadcast
+							</CustomButton>
+						)}
 					</>
 				}
 			/>
@@ -214,7 +257,14 @@ const stateFromTemplate = (t: EmailTemplate, loaded: LoadedDesign): TemplateStat
 	design: loaded.design,
 });
 
-export default function TemplateEditor({ id }: { id: string }) {
+export default function TemplateEditor({
+	id,
+	returnTo = null,
+}: {
+	id: string;
+	// An automation builder page to go back to once the edit is saved
+	returnTo?: string | null;
+}) {
 	const { data: template, isLoading, isError } = useEmailTemplate(id);
 
 	if (isLoading) return <EditorPageSkeleton />;
@@ -241,6 +291,7 @@ export default function TemplateEditor({ id }: { id: string }) {
 		<Editor
 			key={id}
 			id={id}
+			returnTo={returnTo}
 			loaded={loaded}
 			initial={stateFromTemplate(template, loaded)}
 		/>

@@ -3,6 +3,10 @@ export interface User {
   email: string;
   display_name: string;
   role: string;
+  organization_id?: string;
+  // The organisation's name (the company name given at signup). Sent by
+  // GET /auth/me once the backend includes it.
+  organization?: { id: string; name: string } | null;
   created_at: string;
 }
 

@@ -11,8 +11,14 @@ import { TEMPLATE_CATEGORIES } from "../data";
 import { LIBRARY_TEMPLATES } from "./library";
 import TemplateCard from "./template_card";
 import DesignThumbnail from "./design_thumbnail";
+import { templateEditHref } from "@/components/automations/builder/return_draft";
 
-export default function ChooseTemplate() {
+export default function ChooseTemplate({
+	returnTo = null,
+}: {
+	// An automation builder page: the new template returns there once saved
+	returnTo?: string | null;
+}) {
 	const router = useRouter();
 	const createTemplate = useCreateEmailTemplate();
 
@@ -27,7 +33,14 @@ export default function ChooseTemplate() {
 				html: renderDesignHtml(design),
 				design,
 			},
-			{ onSuccess: (t) => router.push(`/bulk-email/templates/${t._id}`) },
+			{
+				onSuccess: (t) =>
+					router.push(
+						returnTo
+							? templateEditHref(t._id, returnTo)
+							: `/bulk-email/templates/${t._id}`,
+					),
+			},
 		);
 	};
 	const [category, setCategory] = useState<TemplateCategory>("starting");
@@ -38,8 +51,8 @@ export default function ChooseTemplate() {
 		<div className="w-full flex flex-col gap-6 pt-8 pb-8">
 			<h2 className="flex items-center gap-3 xl:text-[28px] lg:text-xl/[110%] text-lg font-medium text-[#0F172A]">
 				<Link
-					href="/bulk-email/templates"
-					aria-label="Back to templates"
+					href={returnTo ?? "/bulk-email/templates"}
+					aria-label={returnTo ? "Back to automation" : "Back to templates"}
 					className="p-1 rounded hover:bg-gray-100"
 				>
 					<ChevronLeft size={16} color="#94A3B8" />

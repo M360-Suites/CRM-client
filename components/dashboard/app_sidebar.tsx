@@ -25,7 +25,7 @@ import {
 	Settings,
 	LineChart,
 	Mails,
-	Zap,
+	Workflow,
 } from "lucide-react";
 import { useRouter, usePathname } from "next/navigation";
 import { useEffect } from "react";
@@ -33,7 +33,13 @@ import { CustomButton } from "../custom/common/customButton";
 import { useLogout } from "@/hooks/auth/logout";
 import CRMLOGO from "@/public/assets/crm-new-logo.png";
 
-const sideLinks = [
+// comingSoon shows a "Soon" badge for modules that aren't built yet
+const sideLinks: {
+	name: string;
+	icon: React.ElementType;
+	url: string;
+	comingSoon?: boolean;
+}[] = [
 	{
 		name: "Dashboard",
 		icon: LayoutGrid,
@@ -81,6 +87,11 @@ const sideLinks = [
 		url: "/bulk-email",
 	},
 	{
+		name: "Automations",
+		icon: Workflow,
+		url: "/automations",
+	},
+	{
 		name: "Analytics",
 		icon: LineChart,
 		url: "/analytics",
@@ -89,12 +100,6 @@ const sideLinks = [
 		name: "Report",
 		icon: ChartColumn,
 		url: "/report",
-	},
-	{
-		name: "Automations",
-		icon: Zap,
-		url: "/automations",
-		comingSoon: true,
 	},
 ];
 

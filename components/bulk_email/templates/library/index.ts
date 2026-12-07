@@ -3,6 +3,7 @@ import { createDefaultDesign } from "../../email_editor/design";
 import bigSale from "./big_sale";
 import campaignUpdates from "./campaign_updates";
 import courseWelcome from "./course_welcome";
+import crm360Welcome from "./crm360_welcome";
 import newsletterWelcome from "./newsletter_welcome";
 import productSpotlight from "./product_spotlight";
 import schoolUpdates from "./school_updates";
@@ -37,6 +38,7 @@ import digitalAgency from "./digital_agency";
 // copies it into a real template through the API. Images are placeholders
 // from public/assets/templates for people to swap for their own.
 export const LIBRARY_TEMPLATES: StarterTemplate[] = [
+	crm360Welcome,
 	newsletterWelcome,
 	weeklyUpdates,
 	campaignUpdates,

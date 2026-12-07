@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, FlaskConical } from "lucide-react";
 import { CustomButton } from "@/components/custom/common/customButton";
 import { ConfirmRevokeModal } from "@/components/custom/common/confirm_revoke_modal";
 import {
@@ -108,9 +108,27 @@ export default function LeadCaptureSettings() {
 
 	return (
 		<div className="rounded-xl border bg-white sm:p-6 p-4">
-			<div className="mb-4 flex items-center gap-2 text-sm text-muted-foreground">
-				<span className="h-2 w-2 rounded-full bg-green-500" />
-				Connected · no leads received yet
+			<div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+				<div className="flex items-center gap-2 text-sm text-muted-foreground">
+					<span className="h-2 w-2 rounded-full bg-green-500" />
+					Connected · no leads received yet
+				</div>
+				{/* A stand-in website form using this key, to see a lead arrive.
+				    The key goes in the hash, so it's never sent to a server. */}
+				<button
+					type="button"
+					onClick={() =>
+						window.open(
+							`/connector-test.html#key=${encodeURIComponent(generatedPublicKey)}`,
+							"_blank",
+							"noopener",
+						)
+					}
+					className="flex items-center gap-1.5 rounded-full border border-[#D9E1E8] px-3 py-1.5 text-xs text-foreground hover:border-[#0091FE] hover:text-[#0091FE] cursor-pointer"
+				>
+					<FlaskConical size={14} />
+					Open test form
+				</button>
 			</div>
 
 			<label className="mb-4 block text-sm">

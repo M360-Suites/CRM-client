@@ -79,6 +79,8 @@ export const PreviewAudience = async (
 	);
 	return {
 		count: Number(data?.count ?? 0),
+		contacts: data?.contacts != null ? Number(data.contacts) : undefined,
+		external: data?.external != null ? Number(data.external) : undefined,
 		opted_out: Number(data?.opted_out ?? 0),
 		sample: data?.sample ?? [],
 	};

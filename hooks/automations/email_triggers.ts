@@ -1,8 +1,14 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	keepPreviousData,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import {
 	CreateEmailTrigger,
 	DeleteEmailTrigger,
 	GetEmailTrigger,
+	GetEmailTriggerRuns,
 	GetEmailTriggers,
 	UpdateEmailTrigger,
 } from "@/services/automations/email_triggers";
@@ -18,6 +24,17 @@ export const useEmailTrigger = (id?: string) =>
 		queryKey: [...KEY, id],
 		queryFn: () => GetEmailTrigger(id!),
 		enabled: !!id,
+	});
+
+export const useEmailTriggerRuns = (
+	params: Parameters<typeof GetEmailTriggerRuns>[0],
+	enabled = true,
+) =>
+	useQuery({
+		queryKey: [...KEY, params.id, "runs", params],
+		queryFn: () => GetEmailTriggerRuns(params),
+		enabled: enabled && !!params.id,
+		placeholderData: keepPreviousData,
 	});
 
 // Errors are left to the caller: the builder autosaves and shows its own

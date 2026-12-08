@@ -9,6 +9,7 @@ import {
 	ChevronRight,
 	Copy,
 	Ellipsis,
+	History,
 	LayoutGrid,
 	Pause,
 	Pencil,
@@ -40,6 +41,7 @@ import {
 } from "@/components/ui/tooltip";
 import ConfirmModal from "@/components/custom/common/confirm_action_modal";
 import RenameModal from "./rename_modal";
+import RunsDrawer from "./runs_drawer";
 import TemplatePicker from "./template_picker";
 
 const TABS: { label: string; value: AutomationStatus | "all" }[] = [
@@ -170,6 +172,7 @@ function RowActions({ automation }: { automation: Automation }) {
 	const create = useCreateEmailTrigger();
 	const remove = useDeleteEmailTrigger();
 	const [renaming, setRenaming] = useState(false);
+	const [viewingRuns, setViewingRuns] = useState(false);
 	const [confirming, setConfirming] = useState<"duplicate" | "delete" | null>(
 		null,
 	);
@@ -194,6 +197,13 @@ function RowActions({ automation }: { automation: Automation }) {
 			>
 				<button
 					className={`${item} text-[#334155] hover:bg-gray-100`}
+					onClick={() => setViewingRuns(true)}
+				>
+					<History size={14} />
+					View runs
+				</button>
+				<button
+					className={`${item} text-[#334155] hover:bg-gray-100`}
 					onClick={() => setRenaming(true)}
 				>
 					<Pencil size={14} />
@@ -215,6 +225,12 @@ function RowActions({ automation }: { automation: Automation }) {
 					Delete
 				</button>
 			</CustomPopover>
+			<RunsDrawer
+				id={automation._id}
+				name={automation.name}
+				open={viewingRuns}
+				onOpenChange={setViewingRuns}
+			/>
 			{renaming && (
 				<RenameModal
 					open

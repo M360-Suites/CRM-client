@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
 	CircleAlert,
 	CloudCheck,
+	History,
 	LoaderCircle,
 	PanelRightClose,
 	PanelRightOpen,
@@ -27,7 +28,11 @@ import {
 import { canSave, checks, fromTrigger, toInput } from "../api";
 import { createAutomation, createStep } from "../data";
 import { findStep, insertStep, removeStep, updateStep } from "../workflow";
-import BuilderHeader, { UndoRedo, headerCta } from "./builder_header";
+import BuilderHeader, {
+	UndoRedo,
+	headerCta,
+	headerIconButton,
+} from "./builder_header";
 import { BUILDER_TOAST } from "./fields";
 import {
 	ActionPanel,
@@ -37,6 +42,7 @@ import {
 	TriggerPanel,
 } from "./panels";
 import PublishModal from "./publish_modal";
+import RunsDrawer from "../runs_drawer";
 import {
 	ReturnDraft,
 	stashReturnDraft,
@@ -68,6 +74,11 @@ function Builder({
 	const updateTrigger = useUpdateEmailTrigger();
 	// The trigger's id once it exists in the API ("new" until the first save)
 	const savedId = useRef<string | null>(initial._id === "new" ? null : initial._id);
+	// The same id as state, to show Runs once the automation exists
+	const [triggerId, setTriggerId] = useState<string | null>(
+		initial._id === "new" ? null : initial._id,
+	);
+	const [viewingRuns, setViewingRuns] = useState(false);
 	// What the API last stored, to know when there are unsaved changes
 	const [savedKey, setSavedKey] = useState(() =>
 		initial._id === "new" || restored ? "" : JSON.stringify(toInput(initial)),
@@ -103,6 +114,7 @@ function Builder({
 					: await createTrigger.mutateAsync({ is_active: false, ...input, ...extra });
 				if (!savedId.current) {
 					savedId.current = saved._id;
+					setTriggerId(saved._id);
 					// Point the address at the saved automation without reloading
 					window.history.replaceState(null, "", `/automations/${saved._id}`);
 				}
@@ -293,12 +305,24 @@ function Builder({
 					</div>
 				}
 				actions={
-					<UndoRedo
-						onUndo={undo}
-						onRedo={redo}
-						canUndo={canUndo}
-						canRedo={canRedo}
-					/>
+					<>
+						{triggerId && (
+							<button
+								aria-label="View runs"
+								title="Runs: when it sent, and why it didn't"
+								onClick={() => setViewingRuns(true)}
+								className={headerIconButton}
+							>
+								<History size={16} />
+							</button>
+						)}
+						<UndoRedo
+							onUndo={undo}
+							onRedo={redo}
+							canUndo={canUndo}
+							canRedo={canRedo}
+						/>
+					</>
 				}
 				cta={
 					<button onClick={startPublish} className={headerCta}>
@@ -380,6 +404,15 @@ function Builder({
 							setTurningOn(false);
 						}
 					}}
+				/>
+			)}
+
+			{triggerId && (
+				<RunsDrawer
+					id={triggerId}
+					name={automation.name}
+					open={viewingRuns}
+					onOpenChange={setViewingRuns}
 				/>
 			)}
 

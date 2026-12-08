@@ -13,7 +13,8 @@ import { useGetPipelineBoard } from "@/hooks/pipeline/get_pipeline_board";
 import { zodResolver } from "@hookform/resolvers/zod";
 import useAddDeal from "@/hooks/pipeline/add_deal";
 import useUpdateDeal from "@/hooks/pipeline/update_deal";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import ContactPicker, { PickedContact } from "./contact_picker";
 import { useGetCompanies } from "@/hooks/company/get_companies";
 import {
   Select,
@@ -57,6 +58,9 @@ export default function AddDealForm({
     value: company._id,
   }));
 
+  // The contact chosen for a new deal (its name and email drive the hint)
+  const [contact, setContact] = useState<PickedContact | null>(null);
+
   const { mutate: addDeal, isPending } = useAddDeal();
   const { mutate: updateDeal, isPending: isUpdating } = useUpdateDeal();
   const {
@@ -64,6 +68,7 @@ export default function AddDealForm({
     register,
     handleSubmit,
     reset,
+    setValue,
     formState: { errors, isDirty },
   } = useForm<AddDealRequestData, any, AddDealOutputData>({
     resolver: zodResolver(addDealSchema),
@@ -119,10 +124,13 @@ export default function AddDealForm({
         industry: data.industry || undefined,
         stage_id: data.stage_id,
         company_id: data.company_id || undefined,
+        // With no company chosen, the backend links the contact's company
+        contact_id: data.contact_id || undefined,
       };
       addDeal(payload, {
         onSuccess: () => {
           reset({ currency: DEFAULT_CURRENCY });
+          setContact(null);
           onSuccess?.();
         },
       });
@@ -245,6 +253,16 @@ export default function AddDealForm({
           </span>
         )}
       </div>
+
+      {!editMode && (
+        <ContactPicker
+          value={contact}
+          onChange={(c) => {
+            setContact(c);
+            setValue("contact_id", c?.id ?? undefined, { shouldDirty: true });
+          }}
+        />
+      )}
 
       <div className="relative w-full">
         <Controller

@@ -10,6 +10,8 @@ export const addDealSchema = z.object({
   source: z.string().min(1, "Source is required"),
   industry: z.string().optional(),
   company_id: z.string().nullable().optional(),
+  // Only sent when creating: automations that email the contact read it then
+  contact_id: z.string().optional(),
   stage_id: z.string().min(1, "Stage is required"),
 });
 

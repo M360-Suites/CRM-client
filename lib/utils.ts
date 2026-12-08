@@ -5,14 +5,17 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+// Two letters for avatars: the first letter of the first two names
+// ("Ojo Daniel" → "OD"), or the first two letters of a single name
+// ("Daniel" → "DA"). Array.from keeps accented letters and emoji whole.
 export const getInitials = (name?: string | null) => {
   if (!name?.trim()) return "N/A";
 
   const names = name.trim().split(/\s+/).filter(Boolean);
   if (names.length > 1) {
-    return (names[0][0] + names[1][0]).toUpperCase();
+    return (Array.from(names[0])[0] + Array.from(names[1])[0]).toUpperCase();
   }
-  return names[0][0].toUpperCase();
+  return Array.from(names[0]).slice(0, 2).join("").toUpperCase();
 };
 
 export const handleGreeting = () => {

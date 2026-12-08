@@ -116,7 +116,8 @@ export function guessMapping(headers: string[], fields: ImportField[]) {
 }
 
 // Each requirement the backend enforces, and whether the mapping satisfies it.
-// Contacts accept either a full name or first + last name.
+// Contacts accept either a full name or first + last name (deals carry
+// first/last name too, but only to create contacts, so they're optional there).
 export function checkRequirements(
   mapping: Record<string, string>,
   fields: ImportField[],
@@ -126,7 +127,7 @@ export function checkRequirements(
     .filter((f) => f.required)
     .map((f) => ({ label: f.label, met: mapped.has(f.key) }));
 
-  if (fields.some((f) => f.key === "first_name")) {
+  if (fields.some((f) => f.key === "name" && f.core)) {
     checks.unshift({
       label: "Name",
       met:
@@ -192,6 +193,22 @@ export const DEAL_IMPORT_FIELDS: ImportField[] = [
     label: "Contact Email",
     required: true,
     aliases: ["email", "email_address", "emailaddress", "e_mail", "mail"],
+  },
+  // Used to create the contact when no contact has the email yet
+  {
+    key: "first_name",
+    label: "Contact First Name",
+    aliases: ["firstname", "first", "given_name", "contact_first_name"],
+  },
+  {
+    key: "last_name",
+    label: "Contact Last Name",
+    aliases: ["lastname", "last", "surname", "family_name", "contact_last_name"],
+  },
+  {
+    key: "phone",
+    label: "Contact Phone",
+    aliases: ["phone_number", "mobile", "telephone", "tel", "contact_phone"],
   },
   { key: "currency", label: "Currency" },
   { key: "status", label: "Status", aliases: ["deal_status"] },

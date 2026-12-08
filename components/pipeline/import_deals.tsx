@@ -14,6 +14,7 @@ const EXPECTED_COLUMNS = [
   "Deal title *",
   "Value / Amount * (5000, $5,000, 5k)",
   "Contact email * (linked if the contact exists)",
+  "Contact first name, last name, phone (for new contacts)",
   "Currency",
   "Status (open/won/lost)",
   "Stage (defaults to the first open stage)",
@@ -32,6 +33,9 @@ const SAMPLE = {
     "expected_close_date",
     "company",
     "contact_email",
+    "first_name",
+    "last_name",
+    "phone",
     "source",
   ],
   rows: [
@@ -43,6 +47,9 @@ const SAMPLE = {
       "2026-12-15",
       "Brightwave Logistics",
       "amaka.eze@brightwave.ng",
+      "Amaka",
+      "Eze",
+      "+2348031234567",
       "Referral",
     ],
     [
@@ -53,6 +60,9 @@ const SAMPLE = {
       "2026-11-30",
       "Tidal Finance",
       "ibrahim@tidalfinance.io",
+      "Ibrahim",
+      "Musa",
+      "+2348091234567",
       "Event",
     ],
   ],
@@ -72,6 +82,7 @@ export default function ImportDeals({ onSuccess }: { onSuccess: () => void }) {
   const [rows, setRows] = useState<Record<string, string>[]>([]);
   const [mapping, setMapping] = useState<Record<string, string>>({});
   const [result, setResult] = useState<BulkImportResult | null>(null);
+  const [createContacts, setCreateContacts] = useState(true);
   const { mutate: bulkImport, isPending, error } = useDealBulkImport();
 
   return (
@@ -111,6 +122,28 @@ export default function ImportDeals({ onSuccess }: { onSuccess: () => void }) {
       )}
 
       {step === 3 && (
+        <label className="mx-7 mt-6 flex items-start gap-3 rounded-[10px] border border-[#D9E1E8] bg-[#F7FAFC] px-4 py-3 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={createContacts}
+            onChange={(e) => setCreateContacts(e.target.checked)}
+            disabled={isPending}
+            className="mt-0.5 h-4 w-4 accent-[#0091FE] cursor-pointer"
+          />
+          <span className="flex flex-col gap-0.5">
+            <span className="text-sm text-foreground">
+              Create contacts for new emails
+            </span>
+            <span className="text-xs text-muted-foreground">
+              Rows whose email isn&apos;t a contact yet get one, named from the
+              first and last name columns. Existing contacts are matched by
+              email, not duplicated.
+            </span>
+          </span>
+        </label>
+      )}
+
+      {step === 3 && (
         <ImportPreview
           file={file}
           headers={headers}
@@ -122,7 +155,7 @@ export default function ImportDeals({ onSuccess }: { onSuccess: () => void }) {
           error={error}
           onBack={() => setStep(2)}
           onImport={(normalized) =>
-            bulkImport(normalized, {
+            bulkImport({ file: normalized, createContacts }, {
               onSuccess: (res) => {
                 if (!res.status) return;
                 setResult(res.data ?? null);
@@ -154,8 +187,10 @@ function ImportResult({
         <span className="text-foreground text-sm font-normal text-center">
           {result
             ? `${result.imported} deal${result.imported === 1 ? "" : "s"} imported${
-                result.failed ? `, ${result.failed} failed` : ""
-              }.`
+                result.contacts_created
+                  ? `, ${result.contacts_created} new contact${result.contacts_created === 1 ? "" : "s"} created`
+                  : ""
+              }${result.failed ? `, ${result.failed} failed` : ""}.`
             : "Your deals have been imported!"}
         </span>
         {!!result?.custom_columns?.length && (

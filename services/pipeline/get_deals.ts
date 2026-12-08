@@ -1,7 +1,7 @@
 import { apiClient } from "../apiclient";
-import { Deal } from "@/types/pipeline";
+import { normalizeDeal } from "@/lib/deal";
 
 export const GetDeals = async () => {
   const response = await apiClient.get(`pipeline/deals`, true);
-  return response.data as Deal[];
+  return (Array.isArray(response.data) ? response.data : []).map(normalizeDeal);
 };

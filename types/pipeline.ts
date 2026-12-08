@@ -72,6 +72,8 @@ export type AssignmentMode = "auto" | "manual";
 export interface BulkImportResult {
   imported: number;
   failed: number;
+  // Rows the backend left out without counting them as failures
+  skipped?: number;
   // Contacts made from rows whose email wasn't a contact yet
   contacts_created?: number;
   custom_columns?: string[];

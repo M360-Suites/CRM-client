@@ -190,7 +190,9 @@ function ImportResult({
                 result.contacts_created
                   ? `, ${result.contacts_created} new contact${result.contacts_created === 1 ? "" : "s"} created`
                   : ""
-              }${result.failed ? `, ${result.failed} failed` : ""}.`
+              }${result.skipped ? `, ${result.skipped} skipped` : ""}${
+                result.failed ? `, ${result.failed} failed` : ""
+              }.`
             : "Your deals have been imported!"}
         </span>
         {!!result?.custom_columns?.length && (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -173,6 +173,10 @@ function RowActions({ automation }: { automation: Automation }) {
 	const remove = useDeleteEmailTrigger();
 	const [renaming, setRenaming] = useState(false);
 	const [viewingRuns, setViewingRuns] = useState(false);
+	// The menu hands focus back to its button when it closes, and the runs
+	// drawer would take that as a click outside and close again
+	const [menuOpen, setMenuOpen] = useState(false);
+	const openingRuns = useRef(false);
 	const [confirming, setConfirming] = useState<"duplicate" | "delete" | null>(
 		null,
 	);
@@ -183,6 +187,12 @@ function RowActions({ automation }: { automation: Automation }) {
 	return (
 		<>
 			<CustomPopover
+				open={menuOpen}
+				onOpenChange={setMenuOpen}
+				onCloseAutoFocus={(e) => {
+					if (openingRuns.current) e.preventDefault();
+					openingRuns.current = false;
+				}}
 				align="end"
 				className="pt-2 flex flex-col w-40"
 				popoverClassname="bg-[#F7FAFC]"
@@ -197,7 +207,11 @@ function RowActions({ automation }: { automation: Automation }) {
 			>
 				<button
 					className={`${item} text-[#334155] hover:bg-gray-100`}
-					onClick={() => setViewingRuns(true)}
+					onClick={() => {
+						openingRuns.current = true;
+						setMenuOpen(false);
+						setViewingRuns(true);
+					}}
 				>
 					<History size={14} />
 					View runs

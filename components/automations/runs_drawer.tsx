@@ -18,18 +18,19 @@ const FILTERS: { value: Filter; label: string }[] = [
 
 const STATUS_STYLE: Record<string, string> = {
 	sent: "bg-[#ECFDF5] text-[#059669]",
-	pending: "bg-[#F1F5F9] text-[#475569]",
+	scheduled: "bg-[#F1F5F9] text-[#475569]",
+	sending: "bg-[#E6F2FF] text-[#0091FE]",
 	skipped: "bg-[#FFFBEB] text-[#B45309]",
 	failed: "bg-[#FEF2F2] text-[#DC2626]",
 };
 
 const statusLabel = (status: string) =>
-	status === "pending" ? "Scheduled" : status.charAt(0).toUpperCase() + status.slice(1);
+	status.charAt(0).toUpperCase() + status.slice(1);
 
 // When it went out, or when it's due
 const runTime = (run: EmailTriggerRun) => {
 	if (run.sent_at) return `Sent ${formatRelativeDateTime(run.sent_at)}`;
-	if (run.status === "pending" && run.send_at)
+	if (run.status === "scheduled" && run.send_at)
 		return `Due ${formatRelativeDateTime(run.send_at)}`;
 	const at = run.send_at ?? run.created_at;
 	return at ? formatRelativeDateTime(at) : "";
@@ -51,7 +52,7 @@ function RunRow({ run }: { run: EmailTriggerRun }) {
 				<div className="flex shrink-0 flex-col items-end gap-1">
 					<span
 						className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-							STATUS_STYLE[run.status] ?? STATUS_STYLE.pending
+							STATUS_STYLE[run.status] ?? STATUS_STYLE.scheduled
 						}`}
 					>
 						{statusLabel(run.status)}

@@ -105,7 +105,14 @@ export interface EmailTrigger {
 }
 
 // One time an automation fired for a deal (GET /email-triggers/:id/runs)
-export type EmailTriggerRunStatus = "pending" | "sent" | "skipped" | "failed";
+// scheduled: waiting for its send time (the automation has a wait step);
+// sending: being handed to the email provider right now
+export type EmailTriggerRunStatus =
+	| "scheduled"
+	| "sending"
+	| "sent"
+	| "skipped"
+	| "failed";
 
 export interface EmailTriggerRun {
 	_id: string;
@@ -115,6 +122,7 @@ export interface EmailTriggerRun {
 	to_email?: string | null;
 	// Why it was skipped or failed, e.g. the contact has no email
 	error?: string | null;
+	subject?: string | null;
 	send_at?: string | null;
 	sent_at?: string | null;
 	created_at?: string | null;

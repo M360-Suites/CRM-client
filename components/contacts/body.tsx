@@ -10,13 +10,14 @@ import handleRelativeTime, {
 import { useContactStore } from "@/stores/contact/contact_store";
 import { useGetContacts } from "@/hooks/contact/get_contacts";
 import { useDeleteContact } from "@/hooks/contact/delete_contact";
+import { useBulkDeleteContacts } from "@/hooks/contact/bulk_delete";
+import { useUserProfile } from "@/hooks/user/profile";
 import { CustomButton } from "@/components/custom/common/customButton";
 import { CustomDrawer } from "@/components/custom/common/drawer";
 import CustomPagination from "../custom/common/customPagination";
 import AddContactForm from "./forms/add_contact";
 import Detail from "./forms/detail";
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
 import { useSelection } from "@/hooks/use-selection";
 import { SelectCheckbox } from "../custom/common/selectCheckbox";
 import { BulkActionBar } from "../custom/common/bulkActionBar";
@@ -48,6 +49,10 @@ export default function Body() {
 	const [page, setPage] = useState(1);
 	const [limit, setLimit] = useState(25);
 	const [search, setSearch] = useState("");
+	const { data: me } = useUserProfile();
+	// The backend only lets admins and sales managers bulk delete
+	const canBulkDelete = me?.role === "admin" || me?.role === "sales_manager";
+	const bulkDelete = useBulkDeleteContacts();
 
 	const {
 		data: contacts,
@@ -62,7 +67,9 @@ export default function Body() {
 	});
 	const { mutate: deleteContact, isPending: isLoading } = useDeleteContact();
 	const isFiltering = search.trim() !== "" || activeTab !== ContactTabs.ALL;
+	// Contacts ticked for bulk delete (this page only; cleared when the list changes)
 	const { selected, toggle, toggleAll, clear } = useSelection();
+	const clearSelection = clear;
 	const pageIds = contacts?.data.map((c) => c._id) ?? [];
 	const selectedOnPage = pageIds.filter((id) => selected.has(id)).length;
 
@@ -76,7 +83,10 @@ export default function Body() {
 					<Search color="#3A2418" size={20} />
 					<input
 						type="text"
-						onChange={(e) => setSearch(e.target.value)}
+						onChange={(e) => {
+							setSearch(e.target.value);
+							clearSelection();
+						}}
 						placeholder="Search by name,email,company..."
 						className="flex-1  placeholder:text-sm h-full outline-0 focus-visible:ring-0"
 					/>
@@ -94,7 +104,10 @@ export default function Body() {
 									? "bg-[#0091FE] text-white"
 									: "bg-[#F2F7FB] text-[#334155] border border-[#D9E1E8] hover:bg-gray-200 transition-colors"
 							}`}
-							onClick={() => setActiveTab(tab)}
+							onClick={() => {
+								setActiveTab(tab);
+								clearSelection();
+							}}
 						>
 							{tab.toLowerCase()}
 						</button>
@@ -141,6 +154,7 @@ export default function Body() {
 					contacts.data.length > 0 && (
 						<div className="w-full">
 							<div className="border border-[#D9E1E8] rounded-t-[12px]">
+								{canBulkDelete && (
 								<div className="flex items-center gap-3 px-5 max-md:px-1.5 py-2.5 border-b border-b-[#D9E1E8] bg-[#F2F7FB] rounded-t-[12px]">
 									<SelectCheckbox
 										label="Select all contacts on this page"
@@ -160,6 +174,7 @@ export default function Body() {
 											: "Select all"}
 									</span>
 								</div>
+								)}
 								{contacts.data.map((contact, index) => (
 									<CustomDrawer
 										key={index}
@@ -175,13 +190,15 @@ export default function Body() {
 													setSelectedContact(contact)
 												}
 											>
-												<SelectCheckbox
-													label={`Select ${contact.first_name} ${contact.last_name}`}
-													checked={selected.has(contact._id)}
-													onChange={() =>
-														toggle(contact._id)
-													}
-												/>
+												{canBulkDelete && (
+													<SelectCheckbox
+														label={`Select ${contact.first_name} ${contact.last_name}`}
+														checked={selected.has(contact._id)}
+														onChange={() =>
+															toggle(contact._id)
+														}
+													/>
+												)}
 												<div className="grid grid-cols-5 lg:gap-4 gap-1 max-md:gap-0.5 flex-1 min-w-0 items-center">
 													<div className="flex col-span-2 items-center gap-4 flex-1">
 														<div className="bg-[#D8F3F1] h-10 w-10 max-md:h-8 px-2 max-md:w-8 rounded-full flex items-center justify-center md:text-base text-sm font-medium text-[#2F9E94]">
@@ -263,10 +280,14 @@ export default function Body() {
 									page={page}
 									totalPages={contacts.total_pages}
 									limit={limit}
-									onPageChange={setPage}
+									onPageChange={(p) => {
+										setPage(p);
+										clearSelection();
+									}}
 									onLimitChange={(newLimit) => {
 										setLimit(newLimit);
 										setPage(1);
+										clearSelection();
 									}}
 								/>
 							</div>
@@ -291,10 +312,25 @@ export default function Body() {
 				count={selected.size}
 				noun={["contact", "contacts"]}
 				onClear={clear}
+				isDeleting={bulkDelete.isPending || isLoading}
 				onDelete={(close) => {
-					// TODO: call the bulk delete endpoint once the backend adds one
-					toast.info("Bulk delete isn't available yet");
-					close();
+					if (bulkDelete.isPending || isLoading) return;
+					const ids = Array.from(selected);
+					const done = () => {
+						clear();
+						close();
+					};
+					// One contact goes through the regular delete; the bulk
+					// endpoint is only for two or more
+					if (ids.length === 1) {
+						deleteContact(ids[0], {
+							onSuccess: (res) => {
+								if (res.status) done();
+							},
+						});
+						return;
+					}
+					bulkDelete.mutate(ids, { onSuccess: done });
 				}}
 			/>
 		</div>

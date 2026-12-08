@@ -312,15 +312,25 @@ export default function Body() {
 				count={selected.size}
 				noun={["contact", "contacts"]}
 				onClear={clear}
-				isDeleting={bulkDelete.isPending}
+				isDeleting={bulkDelete.isPending || isLoading}
 				onDelete={(close) => {
-					if (bulkDelete.isPending) return;
-					bulkDelete.mutate(Array.from(selected), {
-						onSuccess: () => {
-							clear();
-							close();
-						},
-					});
+					if (bulkDelete.isPending || isLoading) return;
+					const ids = Array.from(selected);
+					const done = () => {
+						clear();
+						close();
+					};
+					// One contact goes through the regular delete; the bulk
+					// endpoint is only for two or more
+					if (ids.length === 1) {
+						deleteContact(ids[0], {
+							onSuccess: (res) => {
+								if (res.status) done();
+							},
+						});
+						return;
+					}
+					bulkDelete.mutate(ids, { onSuccess: done });
 				}}
 			/>
 		</div>

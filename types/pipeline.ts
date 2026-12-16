@@ -17,10 +17,44 @@ export interface Deal {
   stage_id: string;
   // id is missing when the backend only sent a company name
   company: { id?: string; name: string } | null;
+  // The person on the deal; null when there is none
+  contact: DealContact | null;
   stage_changed_at?: string;
   custom_fields: Record<string, unknown>;
   created_at?: string;
   updated_at?: string;
+}
+
+export interface DealContact {
+  id: string;
+  name: string;
+  first_name?: string;
+  last_name?: string;
+  email?: string;
+  phone?: string;
+}
+
+// A person typed into the deal form. Sent as `contact` on POST /deals and
+// PATCH /pipeline/deals/:id; the backend links an existing contact with the
+// same email or phone, or creates one. Needs a name, email or phone.
+export interface DealContactInput {
+  full_name?: string;
+  email?: string;
+  phone?: string;
+}
+
+// How the deal form changes the contact: link an existing one, add a typed
+// person, or (null) take the contact off the deal
+export type DealContactChange =
+  | { contact_id: string }
+  | { contact: DealContactInput }
+  | { contact_id: null };
+
+// automations on the create-deal response: emails queued, and why others
+// were skipped (e.g. "Deal has no contact email")
+export interface DealAutomationsResult {
+  queued?: number | unknown[];
+  skipped?: (string | { reason?: string; message?: string; name?: string })[];
 }
 
 // One line of custom_fields.cart_items (a JSON string) on deals from the

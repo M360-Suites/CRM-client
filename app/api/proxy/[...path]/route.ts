@@ -54,8 +54,12 @@ function classifyFetchError(error: unknown): {
 
 // change helper from an exported symbol to a local helper so Next.js doesn't treat it as a route export
 async function proxyHandler(req: NextRequest, path: string[]) {
-  console.log("Proxying API BASE:", API_BASE);
-  console.log("Incoming Cookie header:", req.headers.get("cookie"));
+  // Local debugging only: the cookie header holds the user's login token,
+  // which must never reach the production logs
+  if (process.env.NODE_ENV !== "production") {
+    console.log("Proxying API BASE:", API_BASE);
+    console.log("Incoming Cookie header:", req.headers.get("cookie"));
+  }
   if (!API_BASE) {
     return NextResponse.json(
       {

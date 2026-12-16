@@ -1,8 +1,21 @@
 import { apiClient } from "@/services/apiclient";
 import { AddDealOutputData } from "@/validation/pipeline";
+import {
+  DealAutomationsResult,
+  DealContactInput,
+} from "@/types/pipeline";
 
-// /deals (not /pipeline/deals) is the endpoint that accepts `currency`
-export default function addDeal(data: AddDealOutputData) {
-  const response = apiClient.post("/deals", data);
-  return response;
+export type AddDealPayload = AddDealOutputData & {
+  // An existing contact, or a typed person the backend links or creates
+  contact_id?: string;
+  contact?: DealContactInput;
+};
+
+// /deals (not /pipeline/deals) is the endpoint that accepts `currency`.
+// Its response carries automations: { queued, skipped }.
+export default function addDeal(data: AddDealPayload) {
+  return apiClient.post<{ automations?: DealAutomationsResult }>(
+    "/deals",
+    data,
+  );
 }

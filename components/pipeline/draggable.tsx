@@ -1,5 +1,12 @@
 import { useDraggable } from "@dnd-kit/react";
-import { MoreVertical, Pencil, Loader, Trash2, Eye } from "lucide-react";
+import {
+	MoreVertical,
+	Pencil,
+	Loader,
+	Trash2,
+	Eye,
+	UserRound,
+} from "lucide-react";
 import { useState } from "react";
 import { ActionMenu } from "../custom/common/action_menu";
 import { CustomDrawer } from "../custom/common/drawer";
@@ -75,6 +82,12 @@ export function Draggable({ lead }: { lead: Deal }) {
 					/>
 				</div>
 			</div>
+			{lead.contact && (
+				<span className="flex items-center gap-1 text-xs text-[#334155] min-w-0">
+					<UserRound size={12} className="shrink-0 text-black/40" />
+					<span className="truncate">{lead.contact.name}</span>
+				</span>
+			)}
 			{lead.industry && (
 				<span className="text-xs text-black/50">{lead.industry}</span>
 			)}

@@ -138,8 +138,19 @@ export default function DealDetail({ deal }: { deal: Deal }) {
 				</div>
 			</div>
 
-			{(deal.emails.length > 0 || deal.phones.length > 0) && (
+			{(deal.contact || deal.emails.length > 0 || deal.phones.length > 0) && (
 				<div className="flex flex-col gap-2">
+					{deal.contact && (
+						<div className="flex flex-col">
+							<span className="text-base font-medium text-foreground">Contact</span>
+							<span className="text-sm text-foreground/70">{deal.contact.name}</span>
+						</div>
+					)}
+					{deal.contact && !deal.contact.email && (
+						<span className="text-xs text-[#92400E]">
+							No email on this contact, so automation emails to them won&apos;t send.
+						</span>
+					)}
 					{deal.emails.map((email) => (
 						<a
 							key={email}

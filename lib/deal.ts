@@ -1,4 +1,9 @@
-import type { Deal, DealCartItem, PipelineBoard } from "@/types/pipeline";
+import type {
+  Deal,
+  DealCartItem,
+  DealContact,
+  PipelineBoard,
+} from "@/types/pipeline";
 
 // Deals come from several places (the deal form, CSV imports, website
 // checkouts) and each sends a different shape: fields go missing, numbers
@@ -50,6 +55,30 @@ const toCompany = (v: unknown, fields: Raw): Deal["company"] => {
   }
   const name = text(v) ?? text(fields.company) ?? text(fields.company_name);
   return name ? { name } : null;
+};
+
+const toContact = (v: unknown): DealContact | null => {
+  if (!isObject(v)) return null;
+  const id = text(v.id) ?? text(v._id);
+  const first_name = text(v.first_name);
+  const last_name = text(v.last_name);
+  const email = text(v.email);
+  const phone = text(v.phone);
+  const name =
+    [first_name, last_name].filter(Boolean).join(" ") ||
+    text(v.full_name) ||
+    text(v.name) ||
+    email ||
+    phone;
+  if (!id && !name) return null;
+  return {
+    id: id ?? "",
+    name: name ?? "Unnamed contact",
+    first_name,
+    last_name,
+    email,
+    phone,
+  };
 };
 
 // A value that may be a string, a list of strings, or a list of objects like
@@ -105,8 +134,12 @@ export const parseCartItems = (v: unknown): DealCartItem[] => {
 export const normalizeDeal = (input: unknown): Deal => {
   const raw: Raw = isObject(input) ? input : {};
   const fields = toCustomFields(raw.custom_fields);
+  const contact = toContact(raw.contact);
   const emails = collectContact(raw, fields, EMAIL_KEYS, "email");
   const phones = collectContact(raw, fields, PHONE_KEYS, "phone");
+  // The linked contact's details come first
+  if (contact?.email) emails.values = unique([contact.email, ...emails.values]);
+  if (contact?.phone) phones.values = unique([contact.phone, ...phones.values]);
 
   return {
     id: text(raw.id) ?? text(raw._id) ?? "",
@@ -126,6 +159,7 @@ export const normalizeDeal = (input: unknown): Deal => {
     industry: text(raw.industry) ?? text(fields.industry),
     stage_id: text(raw.stage_id) ?? "",
     company: toCompany(raw.company, fields),
+    contact,
     stage_changed_at: text(raw.stage_changed_at),
     custom_fields: fields,
     created_at: text(raw.created_at),

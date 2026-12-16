@@ -23,13 +23,33 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Deal } from "@/types/pipeline";
+import { Deal, DealContactChange, DealContactInput } from "@/types/pipeline";
 import {
   CURRENCIES,
   DEFAULT_CURRENCY,
   formatAmountInput,
   parseAmountInput,
 } from "@/lib/currency";
+
+// The deal's current contact, in the picker's shape
+const toPicked = (deal?: Deal): PickedContact | null =>
+  deal?.contact?.id
+    ? {
+        id: deal.contact.id,
+        name: deal.contact.name,
+        email: deal.contact.email ?? null,
+        phone: deal.contact.phone ?? null,
+      }
+    : null;
+
+// A typed person, as the backend's `contact` object
+const toContactInput = (c: PickedContact): DealContactInput => ({
+  ...(c.name && c.name !== c.email && c.name !== c.phone
+    ? { full_name: c.name }
+    : {}),
+  ...(c.email ? { email: c.email } : {}),
+  ...(c.phone ? { phone: c.phone } : {}),
+});
 
 interface AddDealFormProps {
   onSuccess: () => void;
@@ -58,8 +78,12 @@ export default function AddDealForm({
     value: company._id,
   }));
 
-  // The contact chosen for a new deal (its name and email drive the hint)
-  const [contact, setContact] = useState<PickedContact | null>(null);
+  // The deal's contact (its name and email drive the hint). Kept outside the
+  // form fields because it is saved through a different endpoint on edit.
+  const [contact, setContact] = useState<PickedContact | null>(() =>
+    editMode ? toPicked(deal) : null,
+  );
+  const [contactChanged, setContactChanged] = useState(false);
 
   const { mutate: addDeal, isPending } = useAddDeal();
   const { mutate: updateDeal, isPending: isUpdating } = useUpdateDeal();
@@ -68,7 +92,6 @@ export default function AddDealForm({
     register,
     handleSubmit,
     reset,
-    setValue,
     formState: { errors, isDirty },
   } = useForm<AddDealRequestData, any, AddDealOutputData>({
     resolver: zodResolver(addDealSchema),
@@ -106,12 +129,25 @@ export default function AddDealForm({
         return;
       }
 
+      let contactChange: DealContactChange | undefined;
+      if (contactChanged) {
+        if (!contact) contactChange = deal.contact ? { contact_id: null } : undefined;
+        else if (contact.id) contactChange = { contact_id: contact.id };
+        else contactChange = { contact: toContactInput(contact) };
+      }
+
       updateDeal(
-        // null clears the company on the deal
-        { id: deal.id, ...data, company_id: data.company_id ?? null },
         {
-          onSuccess: () => {
-            onSuccess?.();
+          id: deal.id,
+          // null clears the company on the deal
+          fields: isDirty
+            ? { ...data, company_id: data.company_id ?? null }
+            : undefined,
+          contact: contactChange,
+        },
+        {
+          onSuccess: (res) => {
+            if (res.status) onSuccess?.();
           },
         },
       );
@@ -124,11 +160,17 @@ export default function AddDealForm({
         industry: data.industry || undefined,
         stage_id: data.stage_id,
         company_id: data.company_id || undefined,
-        // With no company chosen, the backend links the contact's company
-        contact_id: data.contact_id || undefined,
+        // With no company chosen, the backend links the contact's company.
+        // A typed person goes as `contact` for the backend to match or create.
+        ...(contact?.id
+          ? { contact_id: contact.id }
+          : contact
+            ? { contact: toContactInput(contact) }
+            : {}),
       };
       addDeal(payload, {
-        onSuccess: () => {
+        onSuccess: (res) => {
+          if (!res.status) return;
           reset({ currency: DEFAULT_CURRENCY });
           setContact(null);
           onSuccess?.();
@@ -254,15 +296,13 @@ export default function AddDealForm({
         )}
       </div>
 
-      {!editMode && (
-        <ContactPicker
-          value={contact}
-          onChange={(c) => {
-            setContact(c);
-            setValue("contact_id", c?.id ?? undefined, { shouldDirty: true });
-          }}
-        />
-      )}
+      <ContactPicker
+        value={contact}
+        onChange={(c) => {
+          setContact(c);
+          setContactChanged(true);
+        }}
+      />
 
       <div className="relative w-full">
         <Controller
@@ -330,7 +370,9 @@ export default function AddDealForm({
       <div className="pt-6 px-6">
         <CustomButton
           type="submit"
-          disabled={isPending || (editMode && !isDirty) || isUpdating}
+          disabled={
+            isPending || (editMode && !isDirty && !contactChanged) || isUpdating
+          }
           className="w-full px-6 py-4 font-inter"
         >
           {isPending ? "Saving..." : isUpdating ? "Updating..." : "Save Deal"}

@@ -1,39 +1,25 @@
 "use client";
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useId, useRef, useState } from "react";
 import { CircleAlert, LoaderCircle, Plus, Search, X } from "lucide-react";
-import { toast } from "sonner";
-import { useQueryClient } from "@tanstack/react-query";
 import { useGetContacts } from "@/hooks/contact/get_contacts";
 import { useDebounced } from "@/hooks/bulk_email/use_debounced";
-import { apiClient } from "@/services/apiclient";
 
-// What the form needs to show and hint about the chosen contact
+// The contact on the deal form. With an id it is an existing contact (sent
+// as contact_id); without one it is a person typed in, sent as `contact`
+// for the backend to match by email/phone or create.
 export interface PickedContact {
-	id: string;
+	id?: string;
 	name: string;
 	email?: string | null;
+	phone?: string | null;
 }
 
 const fullName = (c: { first_name?: string; last_name?: string }) =>
 	[c.first_name, c.last_name].filter(Boolean).join(" ") || "Unnamed contact";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-// The created contact may come back bare or wrapped as { contact }
-const createContact = async (body: {
-	first_name: string;
-	last_name: string;
-	email?: string;
-}): Promise<PickedContact> => {
-	const res = await apiClient.post<any>("/contacts", body);
-	if (!res.status) throw new Error(res.message || "Couldn't create the contact");
-	const c = res.data?.contact ?? res.data;
-	const id = c?._id ?? c?.id;
-	if (!id) throw new Error("The server response was missing the contact's id");
-	return { id: String(id), name: fullName(c ?? body), email: c?.email ?? body.email };
-};
+const PHONE = /^\+?[\d\s()-]{7,}$/;
 
 function NewContactForm({
 	initialName,
@@ -44,38 +30,30 @@ function NewContactForm({
 	onCreated: (c: PickedContact) => void;
 	onCancel: () => void;
 }) {
-	const queryClient = useQueryClient();
-	const [first, ...rest] = initialName.trim().split(/\s+/);
+	const typed = initialName.trim();
 	const [form, setForm] = useState({
-		first_name: initialName.includes("@") ? "" : (first ?? ""),
-		last_name: initialName.includes("@") ? "" : rest.join(" "),
-		email: initialName.includes("@") ? initialName.trim() : "",
+		full_name: typed.includes("@") || PHONE.test(typed) ? "" : typed,
+		email: typed.includes("@") ? typed : "",
+		phone: !typed.includes("@") && PHONE.test(typed) ? typed : "",
 	});
-	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState("");
 
-	const submit = async () => {
-		const first_name = form.first_name.trim();
-		const last_name = form.last_name.trim();
+	// Nothing is saved here: the person goes with the deal, and the backend
+	// links an existing contact with that email or phone, or creates one
+	const submit = () => {
+		const full_name = form.full_name.trim();
 		const email = form.email.trim();
-		if (!first_name || !last_name) return setError("First and last name are required");
+		const phone = form.phone.trim();
+		if (!full_name && !email && !phone)
+			return setError("Add a name, email or phone");
 		if (email && !EMAIL.test(email)) return setError("That email doesn't look right");
+		if (phone && !PHONE.test(phone)) return setError("That phone number doesn't look right");
 		setError("");
-		setSaving(true);
-		try {
-			const created = await createContact({
-				first_name,
-				last_name,
-				...(email ? { email } : {}),
-			});
-			queryClient.invalidateQueries({ queryKey: ["contacts"] });
-			toast.success("Contact created");
-			onCreated(created);
-		} catch (e) {
-			setError(e instanceof Error ? e.message : "Couldn't create the contact");
-		} finally {
-			setSaving(false);
-		}
+		onCreated({
+			name: full_name || email || phone,
+			email: email || null,
+			phone: phone || null,
+		});
 	};
 
 	const input =
@@ -84,59 +62,55 @@ function NewContactForm({
 	return (
 		<div className="flex flex-col gap-2 rounded-[10px] border border-[#D9E1E8] bg-[#F7FAFC] p-3">
 			<span className="text-xs font-medium text-foreground">New contact</span>
-			<div className="grid grid-cols-2 gap-2">
-				<input
-					aria-label="First name"
-					placeholder="First name"
-					value={form.first_name}
-					disabled={saving}
-					onChange={(e) => setForm({ ...form, first_name: e.target.value })}
-					className={input}
-				/>
-				<input
-					aria-label="Last name"
-					placeholder="Last name"
-					value={form.last_name}
-					disabled={saving}
-					onChange={(e) => setForm({ ...form, last_name: e.target.value })}
-					className={input}
-				/>
-			</div>
+			<input
+				aria-label="Full name"
+				placeholder="Full name"
+				value={form.full_name}
+				onChange={(e) => setForm({ ...form, full_name: e.target.value })}
+				className={input}
+			/>
 			<input
 				aria-label="Email"
 				type="email"
 				placeholder="Email (needed for automation emails)"
 				value={form.email}
-				disabled={saving}
 				onChange={(e) => setForm({ ...form, email: e.target.value })}
 				className={input}
 			/>
+			<input
+				aria-label="Phone"
+				type="tel"
+				placeholder="Phone (e.g. +2348012345678)"
+				value={form.phone}
+				onChange={(e) => setForm({ ...form, phone: e.target.value })}
+				className={input}
+			/>
+			<span className="text-[11px] text-muted-foreground">
+				If a contact with this email or phone exists, the deal is linked to them.
+			</span>
 			{error && <span className="text-xs text-foundation-error-6">{error}</span>}
 			<div className="flex justify-end gap-2">
 				<button
 					type="button"
 					onClick={onCancel}
-					disabled={saving}
-					className="rounded-full px-3 py-1.5 text-xs text-[#334155] hover:bg-white cursor-pointer disabled:opacity-60"
+						className="rounded-full px-3 py-1.5 text-xs text-[#334155] hover:bg-white cursor-pointer disabled:opacity-60"
 				>
 					Cancel
 				</button>
 				<button
 					type="button"
 					onClick={submit}
-					disabled={saving}
-					className="flex items-center gap-1.5 rounded-full bg-[#0091FE] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#0082E6] cursor-pointer disabled:opacity-60"
+						className="flex items-center gap-1.5 rounded-full bg-[#0091FE] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#0082E6] cursor-pointer disabled:opacity-60"
 				>
-					{saving && <LoaderCircle size={12} className="animate-spin" />}
-					Create and select
+					Use this contact
 				</button>
 			</div>
 		</div>
 	);
 }
 
-// Search contacts by name, email or phone, or create one inline. Used on
-// new deals: automations that email the contact need it set at creation.
+// Search contacts by name, email or phone, or type in a new person. Used on
+// the deal form: automations that email the contact need its email.
 export default function ContactPicker({
 	value,
 	onChange,
@@ -184,11 +158,18 @@ export default function ContactPicker({
 			{value ? (
 				<div className="flex items-center justify-between gap-3 rounded-[10px] border border-[#D9E1E8] bg-[#F2F7FB] px-3 py-2.5">
 					<div className="flex min-w-0 flex-col">
-						<span className="truncate text-sm text-foreground">{value.name}</span>
+						<span className="flex items-center gap-2 min-w-0">
+							<span className="truncate text-sm text-foreground">{value.name}</span>
+							{!value.id && (
+								<span className="shrink-0 rounded-full bg-[#E0F2FE] px-2 py-0.5 text-[10px] font-medium text-[#0369A1]">
+									New
+								</span>
+							)}
+						</span>
 						<span
 							className={`truncate text-xs ${noEmail ? "text-[#B45309]" : "text-muted-foreground"}`}
 						>
-							{value.email || "No email"}
+							{[value.email || "No email", value.phone].filter(Boolean).join(" · ")}
 						</span>
 					</div>
 					<button
@@ -244,7 +225,12 @@ export default function ContactPicker({
 									role="option"
 									aria-selected={false}
 									onClick={() =>
-										pick({ id: c._id, name: fullName(c), email: c.email || null })
+										pick({
+											id: c._id,
+											name: fullName(c),
+											email: c.email || null,
+											phone: c.phone || null,
+										})
 									}
 									className="flex w-full items-center justify-between gap-3 rounded-md px-2.5 py-2 text-left hover:bg-[#F2F7FB] cursor-pointer"
 								>
@@ -286,10 +272,19 @@ export default function ContactPicker({
 				</div>
 			)}
 
-			{(!value || noEmail) && !creating && (
+			{/* Nothing picked: a plain note on what the contact is for */}
+			{!value && !creating && (
+				<span className="text-xs text-muted-foreground">
+					The person this deal is with. Automated emails for the deal are sent
+					to them.
+				</span>
+			)}
+			{/* Picked, but there's no address to email */}
+			{noEmail && (
 				<span className="flex items-start gap-1.5 text-xs text-[#92400E]">
 					<CircleAlert size={13} className="mt-px shrink-0" />
-					Automations that email the contact won&apos;t send for this deal.
+					{value.name} has no email, so they won&apos;t get automated emails
+					about this deal.
 				</span>
 			)}
 		</div>

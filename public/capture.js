@@ -21,10 +21,9 @@
 	const tags = script.dataset.tags || "";
 	const selector =
 		(script.dataset.selector && script.dataset.selector.trim()) || "form";
-	const debug =
-		script.dataset.debug === "true" ||
-		script.dataset.debug === "1" ||
-		script.hasAttribute("data-debug");
+	// Only an explicit "true" or "1" turns logging on: data-debug="false" stays off.
+	const debugAttr = (script.dataset.debug || "").trim().toLowerCase();
+	const debug = debugAttr === "true" || debugAttr === "1";
 
 	if (debug) {
 		console.log("[lead-capture] Initialized successfully", {
@@ -56,7 +55,9 @@
 	window.addEventListener(
 		"submit",
 		function (e) {
-			e.preventDefault();
+			// Never preventDefault: the site's own submit (redirect, thank-you
+			// page, its own handler) must still run. keepalive lets the request
+			// finish even if the page navigates away.
 			const form = e.target;
 			if (!(form instanceof HTMLFormElement)) return;
 			if (selector !== "form" && !form.matches(selector)) return;
